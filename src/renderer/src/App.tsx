@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
-import type { BlockerView, BoardSnapshot, IssueKey } from '../../shared/types';
+import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
+import type { BlockerView, BoardSnapshot, Card, IssueKey } from '../../shared/types';
 import { STAGE_LABEL, STAGES } from '../../shared/types';
 import { CardView } from './CardView';
+import type { TaskActions } from './TaskSection';
 
 const EMPTY: BoardSnapshot = { cards: [], errors: [], fetchedAt: null, loading: true };
 const HIGHLIGHT_MS = 2000;
@@ -11,6 +12,8 @@ export function App(): JSX.Element {
   const [notes, setNotes] = useState<Record<IssueKey, string>>({});
   const [highlight, setHighlight] = useState<IssueKey | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [newTitle, setNewTitle] = useState('');
   const cardEls = useRef(new Map<IssueKey, HTMLElement>());
 
   useEffect(() => {
@@ -58,10 +61,39 @@ export function App(): JSX.Element {
     else cardEls.current.delete(key);
   }, []);
 
-  const saveMemo = useCallback(async (repo: string, num: number, memo: string): Promise<void> => {
-    await window.naniyaru.setNote(repo, num, memo);
+  const saveMemo = useCallback(async (card: Card, memo: string): Promise<void> => {
+    if (card.task) {
+      await window.naniyaru.setTaskMemo(card.task.id, memo);
+      return;
+    }
+    if (card.repo === null || card.number === null) return;
+    await window.naniyaru.setNote(card.repo, card.number, memo);
     setNotes(await window.naniyaru.getNotes());
   }, []);
+
+  // Issue を紐づけると Issue のメモがタスクへ移って消えるので、メモを取り直す
+  const actions = useMemo<TaskActions>(
+    () => ({
+      rename: (id, title) => window.naniyaru.renameTask(id, title),
+      setStage: (id, stage) => window.naniyaru.setTaskStage(id, stage),
+      linkIssue: async (id, text) => {
+        const r = await window.naniyaru.linkTaskIssue(id, text);
+        setNotes(await window.naniyaru.getNotes());
+        return r;
+      },
+      linkPr: (id, text) => window.naniyaru.linkTaskPr(id, text),
+      complete: (id) => window.naniyaru.completeTask(id),
+    }),
+    [],
+  );
+
+  const createTask = (): void => {
+    const title = newTitle.trim();
+    setCreating(false);
+    setNewTitle('');
+    if (title === '') return;
+    window.naniyaru.createTask(title).catch(() => setToast('タスクを作成できませんでした'));
+  };
 
   const fetchedAt = board.fetchedAt ? new Date(board.fetchedAt).toLocaleTimeString() : '—';
 
@@ -70,6 +102,32 @@ export function App(): JSX.Element {
       <header className="topbar">
         <h1>naniyaru</h1>
         <span className="muted">最終更新 {fetchedAt}</span>
+        {creating ? (
+          <input
+            className="task-input task-new"
+            autoFocus
+            value={newTitle}
+            maxLength={200}
+            placeholder="タスクのタイトル（Enter で作成、Esc で取り消し）"
+            onChange={(e) => setNewTitle(e.target.value)}
+            onBlur={() => {
+              setCreating(false);
+              setNewTitle('');
+            }}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return;
+              if (e.key === 'Enter') createTask();
+              if (e.key === 'Escape') {
+                setCreating(false);
+                setNewTitle('');
+              }
+            }}
+          />
+        ) : (
+          <button type="button" className="refresh" onClick={() => setCreating(true)}>
+            ＋ タスク
+          </button>
+        )}
         <button
           type="button"
           className="refresh"
@@ -104,10 +162,14 @@ export function App(): JSX.Element {
                   <CardView
                     key={card.key}
                     card={card}
-                    memo={notes[card.key] ?? ''}
-                    highlighted={highlight === card.key}
+                    memo={card.task ? card.task.memo : (notes[card.key] ?? '')}
+                    highlighted={
+                      highlight !== null &&
+                      (highlight === card.key || card.aliasKeys.includes(highlight))
+                    }
+                    actions={actions}
                     onJump={onJump}
-                    onSaveMemo={(memo) => saveMemo(card.repo, card.number, memo)}
+                    onSaveMemo={(memo) => saveMemo(card, memo)}
                     registerRef={registerRef}
                   />
                 ))}

@@ -1,4 +1,4 @@
-/** "owner/name#123" 形式の Issue キー */
+/** カードの key。Issue は "owner/name#123"、タスクは "task:<id>" */
 export type IssueKey = string;
 
 export type IssueState = 'OPEN' | 'CLOSED';
@@ -82,12 +82,56 @@ export interface PrView {
   ready: boolean;
 }
 
-export interface Card {
-  key: IssueKey;
+export type PrState = 'OPEN' | 'MERGED' | 'CLOSED';
+
+/** 紐づけ PR の表示用データ（PrView + state）。PrData / PrView は変えない */
+export interface LinkedPrView extends PrView {
+  state: PrState;
+}
+
+/** 紐づけ Issue の表示用データ */
+export interface LinkedIssueView {
   repo: string;
   number: number;
   title: string;
   url: string;
+  state: IssueState;
+}
+
+/** 紐づけ入力・変更操作の結果。失敗時は画面に出す理由を持つ */
+export type LinkResult = { ok: true } | { ok: false; reason: string };
+
+/** タスクカードに載せるタスク固有の情報 */
+export interface TaskView {
+  id: number;
+  memo: string;
+  issueRef: IssueRef | null;
+  /** 状態を取得できていれば値あり */
+  issue: LinkedIssueView | null;
+  prRef: IssueRef | null;
+  pr: LinkedPrView | null;
+  /** 紐づけの状態が分からない（ステージを自動では動かさない） */
+  unknown: boolean;
+  /** 紐づけから計算したステージ。なし・不明なら null */
+  computedStage: Stage | null;
+  /** 保存済みステージが計算ステージと食い違っている */
+  conflict: boolean;
+  /** 「完了にできます」 */
+  completable: boolean;
+}
+
+export interface Card {
+  /** Issue カードは Issue の key、タスクカードは task:<id> */
+  key: IssueKey;
+  kind: 'issue' | 'task';
+  /** 統合した Issue の key など、このカードを指す別名 */
+  aliasKeys: IssueKey[];
+  /** Issue のないタスクは null */
+  repo: string | null;
+  number: number | null;
+  title: string;
+  url: string | null;
+  task: TaskView | null;
   stage: Stage;
   labels: string[];
   assignees: string[];

@@ -1,11 +1,14 @@
 import { REPO_NAME_RE } from '../shared/parse';
+import { isPrReady } from '../shared/stage';
 import type {
   CiState,
   DepRef,
   IssueRef,
   IssueState,
+  LinkedPrView,
   MergeableState,
   PrData,
+  PrState,
   ReviewState,
 } from '../shared/types';
 
@@ -195,10 +198,40 @@ export function parseDepsQuery(json: unknown): DepsResult | null {
   return { deps, hasNextPage: rec(issues, 'pageInfo')['hasNextPage'] === true };
 }
 
-/** gh issue view --json number,title,state */
-export function parseIssueView(json: unknown): { title: string; state: IssueState } | null {
+/** gh issue view --json number,title,state,url */
+export function parseIssueView(
+  json: unknown,
+): { title: string; state: IssueState; url: string } | null {
   if (!isRecord(json)) return null;
   const state = toState(str(json, 'state'));
   if (state === null) return null;
-  return { title: str(json, 'title'), state };
+  return { title: str(json, 'title'), state, url: str(json, 'url') };
+}
+
+function toPrState(v: string): PrState | null {
+  if (v === 'OPEN' || v === 'MERGED' || v === 'CLOSED') return v;
+  return null;
+}
+
+/** gh pr view --json number,title,url,state,statusCheckRollup,reviewDecision,mergeable */
+export function parsePrView(json: unknown, repo: string): LinkedPrView | null {
+  if (!isRecord(json)) return null;
+  const number = num(json, 'number');
+  const state = toPrState(str(json, 'state'));
+  if (number === null || state === null) return null;
+  const ci = summarizeChecks(arr(json, 'statusCheckRollup'));
+  const review = toReview(str(json, 'reviewDecision'));
+  const mergeable = toMergeable(str(json, 'mergeable'));
+  return {
+    repo,
+    number,
+    title: str(json, 'title'),
+    url: str(json, 'url'),
+    ci,
+    review,
+    mergeable,
+    // マージ可能の判定は open の PR だけ
+    ready: state === 'OPEN' && isPrReady({ ci, review, mergeable }),
+    state,
+  };
 }

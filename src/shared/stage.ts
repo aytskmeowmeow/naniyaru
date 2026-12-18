@@ -111,7 +111,7 @@ export function findCycleNodes(edges: ReadonlyMap<IssueKey, readonly IssueKey[]>
   return result;
 }
 
-function toPrView(pr: PrData): PrView {
+export function toPrView(pr: PrData): PrView {
   return {
     repo: pr.repo,
     number: pr.number,
@@ -218,6 +218,9 @@ export function computeCards(input: BoardInput): Card[] {
     prs.sort((a, b) => Number(b.ready) - Number(a.ready) || a.number - b.number);
     cards.push({
       key,
+      kind: 'issue',
+      aliasKeys: [],
+      task: null,
       repo: issue.repo,
       number: issue.number,
       title: issue.title,
@@ -240,17 +243,23 @@ export function computeCards(input: BoardInput): Card[] {
     (a, b) =>
       stageOrder(a.stage) - stageOrder(b.stage) ||
       cardReady(b) - cardReady(a) ||
-      a.repo.localeCompare(b.repo) ||
-      a.number - b.number,
+      (a.repo ?? '').localeCompare(b.repo ?? '') ||
+      (a.number ?? 0) - (b.number ?? 0),
   );
   return cards;
 }
 
 /**
  * 前回の「着手可能」集合と比べて、新しく着手可能になったカードを返す。
- * 前回が null（初回取得）のときは通知しないため空を返す。
+ * 前回が null（初回取得）のときは通知しない。カードの key と aliasKeys のどれかが
+ * 前回の集合にあれば新しくないとみなす（Issue をタスクに統合して key が変わっても通知しない）。
  */
 export function newlyReady(prevReadyKeys: ReadonlySet<IssueKey> | null, cards: Card[]): Card[] {
   if (prevReadyKeys === null) return [];
-  return cards.filter((c) => c.stage === 'ready' && !prevReadyKeys.has(c.key));
+  return cards.filter(
+    (c) =>
+      c.stage === 'ready' &&
+      !prevReadyKeys.has(c.key) &&
+      !c.aliasKeys.some((k) => prevReadyKeys.has(k)),
+  );
 }
