@@ -1,0 +1,20 @@
+appId: local.naniyaru.app
+productName: naniyaru
+directories:
+  output: dist
+  buildResources: build
+files:
+  - out/**
+  - package.json
+# ネイティブモジュール（.node）は asar の外に出す
+asarUnpack:
+  - '**/*.node'
+mac:
+  target:
+    - target: dir
+  category: public.app-category.developer-tools
+  # 個人用のため署名しない（ローカルでアドホック署名のみ）
+  identity: null
+  extendInfo:
+    # メニューバー常駐アプリとして Dock に出さない
+    LSUIElement: true

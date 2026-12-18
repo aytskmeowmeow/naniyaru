@@ -1,0 +1,50 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    # Apple Silicon (arm64) ランナー
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: タグと package.json のバージョンが一致するか確認
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [ "v${version}" != "${GITHUB_REF_NAME}" ]; then
+            echo "タグ ${GITHUB_REF_NAME} と package.json の v${version} が一致しません" >&2
+            exit 1
+          fi
+
+      - run: npm ci
+
+      - run: npm test
+
+      - name: .app をビルド（アドホック署名）
+        run: npm run dist
+
+      - name: zip とチェックサムを作る
+        working-directory: dist
+        run: |
+          ditto -c -k --keepParent mac-arm64/naniyaru.app naniyaru-mac-arm64.zip
+          shasum -a 256 naniyaru-mac-arm64.zip > naniyaru-mac-arm64.zip.sha256
+
+      - name: Release を作る
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            dist/naniyaru-mac-arm64.zip \
+            dist/naniyaru-mac-arm64.zip.sha256 \
+            --verify-tag --generate-notes
