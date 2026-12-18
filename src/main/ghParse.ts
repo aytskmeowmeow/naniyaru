@@ -1,0 +1,204 @@
+import { REPO_NAME_RE } from '../shared/parse';
+import type {
+  CiState,
+  DepRef,
+  IssueRef,
+  IssueState,
+  MergeableState,
+  PrData,
+  ReviewState,
+} from '../shared/types';
+
+type Rec = Record<string, unknown>;
+
+function isRecord(v: unknown): v is Rec {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function str(r: Rec, k: string): string {
+  const v = r[k];
+  return typeof v === 'string' ? v : '';
+}
+
+function num(r: Rec, k: string): number | null {
+  const v = r[k];
+  return typeof v === 'number' && Number.isSafeInteger(v) ? v : null;
+}
+
+function arr(r: Rec, k: string): unknown[] {
+  const v = r[k];
+  return Array.isArray(v) ? v : [];
+}
+
+function rec(r: Rec, k: string): Rec {
+  const v = r[k];
+  return isRecord(v) ? v : {};
+}
+
+export function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+function toState(v: string): IssueState | null {
+  if (v === 'OPEN') return 'OPEN';
+  if (v === 'CLOSED') return 'CLOSED';
+  return null;
+}
+
+/** gh issue list --json number,title,body,labels,assignees,state,url の 1 件 */
+export interface RawIssue {
+  number: number;
+  title: string;
+  body: string;
+  url: string;
+  state: IssueState;
+  labels: string[];
+  assignees: string[];
+}
+
+export function parseIssueList(json: unknown): RawIssue[] | null {
+  if (!Array.isArray(json)) return null;
+  const out: RawIssue[] = [];
+  for (const item of json) {
+    if (!isRecord(item)) continue;
+    const number = num(item, 'number');
+    const state = toState(str(item, 'state'));
+    if (number === null || state === null) continue;
+    out.push({
+      number,
+      title: str(item, 'title'),
+      body: str(item, 'body'),
+      url: str(item, 'url'),
+      state,
+      labels: arr(item, 'labels')
+        .filter(isRecord)
+        .map((l) => str(l, 'name')),
+      assignees: arr(item, 'assignees')
+        .filter(isRecord)
+        .map((a) => str(a, 'login')),
+    });
+  }
+  return out;
+}
+
+const CHECK_OK = new Set(['SUCCESS', 'SKIPPED', 'NEUTRAL']);
+const CHECK_PENDING_STATES = new Set(['PENDING', 'EXPECTED']);
+
+/** statusCheckRollup（CheckRun / StatusContext の混在）を 1 つの CI 状態にまとめる */
+export function summarizeChecks(rollup: unknown[]): CiState {
+  if (rollup.length === 0) return 'NONE';
+  let pending = false;
+  for (const c of rollup) {
+    if (!isRecord(c)) continue;
+    if (str(c, '__typename') === 'StatusContext') {
+      const state = str(c, 'state');
+      if (state === 'SUCCESS') continue;
+      if (CHECK_PENDING_STATES.has(state)) pending = true;
+      else return 'FAILURE';
+      continue;
+    }
+    // CheckRun
+    if (str(c, 'status') !== 'COMPLETED') {
+      pending = true;
+      continue;
+    }
+    if (!CHECK_OK.has(str(c, 'conclusion'))) return 'FAILURE';
+  }
+  return pending ? 'PENDING' : 'SUCCESS';
+}
+
+function toReview(v: string): ReviewState {
+  if (v === 'APPROVED' || v === 'CHANGES_REQUESTED' || v === 'REVIEW_REQUIRED') return v;
+  return 'NONE';
+}
+
+function toMergeable(v: string): MergeableState {
+  if (v === 'MERGEABLE' || v === 'CONFLICTING') return v;
+  return 'UNKNOWN';
+}
+
+function closingRef(v: unknown): IssueRef | null {
+  if (!isRecord(v)) return null;
+  const number = num(v, 'number');
+  const repoRec = rec(v, 'repository');
+  const repo = `${str(rec(repoRec, 'owner'), 'login')}/${str(repoRec, 'name')}`;
+  if (number === null || !REPO_NAME_RE.test(repo)) return null;
+  return { repo, number };
+}
+
+/** gh pr list --json number,title,url,closingIssuesReferences,statusCheckRollup,reviewDecision,mergeable */
+export function parsePrList(json: unknown, repo: string): PrData[] | null {
+  if (!Array.isArray(json)) return null;
+  const out: PrData[] = [];
+  for (const item of json) {
+    if (!isRecord(item)) continue;
+    const number = num(item, 'number');
+    if (number === null) continue;
+    out.push({
+      repo,
+      number,
+      title: str(item, 'title'),
+      url: str(item, 'url'),
+      closingIssues: arr(item, 'closingIssuesReferences')
+        .map(closingRef)
+        .filter((r): r is IssueRef => r !== null),
+      ci: summarizeChecks(arr(item, 'statusCheckRollup')),
+      review: toReview(str(item, 'reviewDecision')),
+      mergeable: toMergeable(str(item, 'mergeable')),
+    });
+  }
+  return out;
+}
+
+export interface IssueDeps {
+  blockedBy: DepRef[];
+  blocking: DepRef[];
+}
+
+function depNode(v: unknown): DepRef | null {
+  if (!isRecord(v)) return null;
+  const number = num(v, 'number');
+  const repo = str(rec(v, 'repository'), 'nameWithOwner');
+  if (number === null || !REPO_NAME_RE.test(repo)) return null;
+  return { repo, number, title: str(v, 'title') || null, state: toState(str(v, 'state')) };
+}
+
+function depNodes(issue: Rec, field: string): DepRef[] {
+  return arr(rec(issue, field), 'nodes')
+    .map(depNode)
+    .filter((d): d is DepRef => d !== null);
+}
+
+export interface DepsResult {
+  deps: Map<number, IssueDeps>;
+  hasNextPage: boolean;
+}
+
+/** GraphQL の依存関係クエリ結果。形が想定と違えば null（フォールバックへ） */
+export function parseDepsQuery(json: unknown): DepsResult | null {
+  if (!isRecord(json)) return null;
+  if (arr(json, 'errors').length > 0) return null;
+  const issues = rec(rec(rec(json, 'data'), 'repository'), 'issues');
+  const nodes = issues['nodes'];
+  if (!Array.isArray(nodes)) return null;
+  const deps = new Map<number, IssueDeps>();
+  for (const n of nodes) {
+    if (!isRecord(n)) continue;
+    const number = num(n, 'number');
+    if (number === null) continue;
+    deps.set(number, { blockedBy: depNodes(n, 'blockedBy'), blocking: depNodes(n, 'blocking') });
+  }
+  return { deps, hasNextPage: rec(issues, 'pageInfo')['hasNextPage'] === true };
+}
+
+/** gh issue view --json number,title,state */
+export function parseIssueView(json: unknown): { title: string; state: IssueState } | null {
+  if (!isRecord(json)) return null;
+  const state = toState(str(json, 'state'));
+  if (state === null) return null;
+  return { title: str(json, 'title'), state };
+}
