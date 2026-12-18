@@ -24,8 +24,8 @@ export interface UpdateControllerDeps {
   onChange: (state: UpdateState) => void;
   /** 新しい版が見つかった（手動モード）ときの通知 */
   onAvailable: (release: LatestRelease) => void;
-  /** 入れ替え完了後に呼ぶ。呼び出し側で relaunch と終了を行う */
-  relaunch: (release: LatestRelease) => void;
+  /** 入れ替え完了後に呼ぶ。呼び出し側で新しい .app（bundlePath）の起動と終了を行う */
+  relaunch: (release: LatestRelease, bundlePath: string) => void;
 }
 
 /**
@@ -102,6 +102,6 @@ export class UpdateController {
       this.set({ kind: 'error', message: res.message });
       return;
     }
-    this.deps.relaunch(release);
+    this.deps.relaunch(release, bundle);
   }
 }

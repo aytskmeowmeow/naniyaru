@@ -12,6 +12,7 @@ import {
   type IpcMainInvokeEvent,
   type MenuItemConstructorOptions,
 } from 'electron';
+import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { IPC } from '../shared/ipc';
 import { isAllowedExternalUrl, REPO_NAME_RE } from '../shared/parse';
@@ -24,6 +25,10 @@ import { UpdateController } from './autoUpdate';
 
 /** 更新後の再起動で付ける引数。付いていたら起動時にウィンドウを出さず、通知だけ出す */
 const UPDATED_ARG = '--naniyaru-updated=';
+/** 更新後の再起動で、終了を待つ古いプロセスの pid を渡す引数 */
+const WAIT_PID_ARG = '--naniyaru-wait-pid=';
+const WAIT_PID_TIMEOUT_MS = 15_000;
+const OPEN = '/usr/bin/open';
 const UPDATE_FIRST_CHECK_MS = 10_000;
 const UPDATE_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
@@ -239,10 +244,23 @@ function setupUpdater(autoUpdate: boolean): void {
         `naniyaru v${release.version} があります`,
         'メニューバーの右クリックメニューから更新できます。',
       ),
-    relaunch: (release) => {
+    relaunch: (release, bundlePath) => {
+      // app.relaunch() は実行中の .app を入れ替えた後だと再起動しないため、open で新しい .app を起動する。
+      // 新しいプロセスは --naniyaru-wait-pid で、このプロセスの終了を待ってからロックを取る。
+      const child = spawn(
+        OPEN,
+        [
+          '-n',
+          '-g',
+          bundlePath,
+          '--args',
+          `${WAIT_PID_ARG}${process.pid}`,
+          `${UPDATED_ARG}${release.version}`,
+        ],
+        { detached: true, stdio: 'ignore', shell: false },
+      );
+      child.unref();
       quitting = true;
-      const args = process.argv.slice(1).filter((a) => !a.startsWith(UPDATED_ARG));
-      app.relaunch({ args: [...args, `${UPDATED_ARG}${release.version}`] });
       app.quit();
     },
   });
@@ -314,10 +332,30 @@ app.on('web-contents-created', (_e, contents) => {
   contents.on('will-attach-webview', (event) => event.preventDefault());
 });
 
-const gotLock = app.requestSingleInstanceLock();
-if (!gotLock) {
-  app.quit();
-} else {
+/**
+ * 更新後の再起動では、古いプロセスが終わるまで待ってから単一インスタンスのロックを取る。
+ * 待たないと古いプロセスがロックを持ったままで、新しいプロセスがすぐ終了してしまう。
+ */
+async function waitForPreviousInstance(): Promise<void> {
+  const arg = process.argv.find((a) => a.startsWith(WAIT_PID_ARG));
+  const pid = Number(arg?.slice(WAIT_PID_ARG.length));
+  if (!Number.isSafeInteger(pid) || pid <= 1 || pid === process.pid) return;
+  const deadline = Date.now() + WAIT_PID_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    try {
+      process.kill(pid, 0); // シグナルは送らず、生存確認だけ
+    } catch {
+      return;
+    }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+}
+
+void waitForPreviousInstance().then(() => {
+  if (!app.requestSingleInstanceLock()) {
+    app.quit();
+    return;
+  }
   app.on('second-instance', showWindow);
   // 起動中に Finder / Launchpad から再度開かれたとき
   app.on('activate', showWindow);
@@ -377,4 +415,4 @@ if (!gotLock) {
       showWindow();
     }
   });
-}
+});
