@@ -1,0 +1,117 @@
+/** "owner/name#123" 形式の Issue キー */
+export type IssueKey = string;
+
+export type IssueState = 'OPEN' | 'CLOSED';
+
+export interface IssueRef {
+  repo: string;
+  number: number;
+}
+
+/** 依存関係の相手側（GitHub の blockedBy / blocking ノード、または本文パース結果） */
+export interface DepRef extends IssueRef {
+  title: string | null;
+  /** 不明（本文パースで取得できなかった）なら null */
+  state: IssueState | null;
+}
+
+/** 依存関係の取得元 */
+export type DepSource = 'github' | 'body';
+
+export interface IssueData {
+  repo: string;
+  number: number;
+  title: string;
+  body: string;
+  url: string;
+  state: IssueState;
+  labels: string[];
+  assignees: string[];
+  blockedBy: DepRef[];
+  blocking: DepRef[];
+  depSource: DepSource;
+}
+
+export type CiState = 'SUCCESS' | 'FAILURE' | 'PENDING' | 'NONE';
+export type ReviewState = 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED' | 'NONE';
+export type MergeableState = 'MERGEABLE' | 'CONFLICTING' | 'UNKNOWN';
+
+export interface PrData {
+  repo: string;
+  number: number;
+  title: string;
+  url: string;
+  closingIssues: IssueRef[];
+  ci: CiState;
+  review: ReviewState;
+  mergeable: MergeableState;
+}
+
+export type Stage = 'waiting' | 'ready' | 'assigned' | 'inProgress' | 'mergeWait';
+
+export const STAGES: readonly Stage[] = ['waiting', 'ready', 'assigned', 'inProgress', 'mergeWait'];
+
+export const STAGE_LABEL: Record<Stage, string> = {
+  waiting: '待機',
+  ready: '着手可能',
+  assigned: 'Ready（担当者あり）',
+  inProgress: '作業中',
+  mergeWait: 'マージ待ち',
+};
+
+/** ブロッカーの現在位置。ボード上ならそのステージ、ボード外なら closed / external */
+export type BlockerPlace = Stage | 'closed' | 'external' | 'unknown';
+
+export interface BlockerView {
+  key: IssueKey;
+  repo: string;
+  number: number;
+  title: string | null;
+  place: BlockerPlace;
+}
+
+export interface PrView {
+  repo: string;
+  number: number;
+  title: string;
+  url: string;
+  ci: CiState;
+  review: ReviewState;
+  mergeable: MergeableState;
+  /** CI 通過・承認済み・コンフリクトなし */
+  ready: boolean;
+}
+
+export interface Card {
+  key: IssueKey;
+  repo: string;
+  number: number;
+  title: string;
+  url: string;
+  stage: Stage;
+  labels: string[];
+  assignees: string[];
+  /** 未完了のブロッカー */
+  openBlockers: BlockerView[];
+  /** このIssueが待たせている未完了のIssue */
+  blocking: BlockerView[];
+  prs: PrView[];
+  /** 本文の「## ゴール」セクション */
+  goal: string | null;
+  /** 循環依存に含まれる */
+  inCycle: boolean;
+  depSource: DepSource;
+}
+
+export interface RepoError {
+  repo: string | null;
+  message: string;
+}
+
+export interface BoardSnapshot {
+  cards: Card[];
+  errors: RepoError[];
+  /** 取得完了時刻（ISO 文字列）。未取得なら null */
+  fetchedAt: string | null;
+  loading: boolean;
+}
