@@ -15,12 +15,47 @@ import {
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { IPC } from '../shared/ipc';
-import { isAllowedExternalUrl, REPO_NAME_RE } from '../shared/parse';
+import { isAllowedExternalUrl, issueKey, REPO_NAME_RE } from '../shared/parse';
 import { computeCards, newlyReady } from '../shared/stage';
-import type { BoardSnapshot, IssueKey, RepoError } from '../shared/types';
+import {
+  buildBoard,
+  computeTaskStage,
+  isConflict,
+  isStage,
+  reconcileStage,
+  stageOf,
+  validateLinkInput,
+  type ComputedStage,
+  type TaskRecord,
+} from '../shared/task';
+import {
+  buildBoardErrors,
+  isTaskId,
+  parseTitle,
+  readyKeysToSuppress,
+  selectBoardComputed,
+  shouldShowTrayAlert,
+  type ReadyNoticeOp,
+} from '../shared/taskOps';
+import type {
+  BoardSnapshot,
+  Card,
+  IssueKey,
+  IssueRef,
+  LinkResult,
+  RepoError,
+} from '../shared/types';
 import { loadConfig, type AppConfig } from './config';
-import { MAX_MEMO_LENGTH, openNotesStore, type NotesStore } from './db';
-import { fetchAll } from './fetcher';
+import {
+  MAX_MEMO_LENGTH,
+  openDatabase,
+  openNotesStore,
+  openTaskStore,
+  type Db,
+  type NotesStore,
+  type TaskStore,
+} from './db';
+import { fetchAll, type FetchResult } from './fetcher';
 import { UpdateController } from './autoUpdate';
 
 /** 更新後の再起動で付ける引数。付いていたら起動時にウィンドウを出さず、通知だけ出す */
@@ -36,10 +71,18 @@ let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let trayMenu: Menu | null = null;
 let updater: UpdateController | null = null;
+let db: Db | null = null;
 let notes: NotesStore | null = null;
+let taskStore: TaskStore | null = null;
 let config: AppConfig | null = null;
 let pollTimer: NodeJS.Timeout | null = null;
 let refreshing: Promise<void> | null = null;
+/** 取得中に紐付けが変わったとき、今の取得が終わった後にもう 1 回取得する */
+let refreshQueued = false;
+/** 最後に成功した取得結果。一度も成功していなければ null（紐づけは全部状態不明になる） */
+let lastFetch: FetchResult | null = null;
+/** 致命的な gh エラー・設定の読み込み失敗。あればエラー欄にこれだけを出す */
+let statusError: RepoError | null = null;
 let quitting = false;
 /** 前回の「着手可能」集合。初回は null（初回は通知しない） */
 let prevReadyKeys: Set<IssueKey> | null = null;
@@ -60,7 +103,7 @@ function setSnapshot(next: BoardSnapshot): void {
 function updateTrayTitle(): void {
   if (!tray) return;
   const ready = snapshot.cards.filter((c) => c.stage === 'ready').length;
-  const hasError = snapshot.errors.length > 0 && snapshot.cards.length === 0;
+  const hasError = shouldShowTrayAlert(snapshot.errors.length, snapshot.cards);
   tray.setTitle(hasError ? '着手 !' : `着手 ${ready}`);
   tray.setToolTip(`着手可能: ${ready} 件`);
 }
@@ -69,36 +112,118 @@ async function refresh(): Promise<void> {
   if (refreshing) return refreshing;
   refreshing = doRefresh().finally(() => {
     refreshing = null;
+    if (refreshQueued) {
+      refreshQueued = false;
+      void refresh();
+    }
   });
   return refreshing;
 }
 
+/** 紐付けを変えた操作のあとの取得。取得中なら、終わった後にもう 1 回取得する */
+function refreshAfterLinkChange(): void {
+  if (refreshing) refreshQueued = true;
+  else void refresh();
+}
+
+/** 各タスクの計算ステージ。取得結果が無ければ、紐づけがあるタスクは 'unknown' */
+function computeStages(
+  records: readonly TaskRecord[],
+  result: FetchResult | null,
+): { issueCards: Card[]; computed: Map<number, ComputedStage> } {
+  const inProgressLabel = config?.labels.inProgress ?? '';
+  const issueCards = result
+    ? computeCards({ issues: result.issues, prs: result.prs, inProgressLabel })
+    : [];
+  const cardByKey = new Map<IssueKey, Card>(issueCards.map((c) => [c.key, c]));
+  const computed = new Map<number, ComputedStage>();
+  for (const t of records) {
+    const issueK = t.issue ? issueKey(t.issue.repo, t.issue.number) : null;
+    const prK = t.pr ? issueKey(t.pr.repo, t.pr.number) : null;
+    computed.set(
+      t.id,
+      computeTaskStage({
+        issue: t.issue,
+        pr: t.pr,
+        linkedIssue: issueK ? (result?.linkedIssues.get(issueK) ?? null) : null,
+        linkedPr: prK ? (result?.linkedPrs.get(prK) ?? null) : null,
+        issueCard: issueK ? (cardByKey.get(issueK) ?? null) : null,
+        prListFailed: result?.prListFailed ?? false,
+        inProgressLabel,
+      }),
+    );
+  }
+  return { issueCards, computed };
+}
+
+/** 最後に成功した取得結果と DB の最新のタスクから、カードとエラー欄を組み立てる（reconcile はしない） */
+function composeBoard(): { cards: Card[]; errors: RepoError[] } {
+  const records = taskStore?.list() ?? [];
+  const result = lastFetch;
+  // 致命的エラーの回は、Issue カードは前回の結果のまま、タスクの紐づけは全部状態不明にする
+  const { issueCards, computed: fetchedComputed } = computeStages(records, result);
+  const fatalRound = statusError !== null;
+  const computed = selectBoardComputed(fatalRound, records, fetchedComputed);
+  const cards = buildBoard({
+    issueCards,
+    tasks: records,
+    linkedIssues: fatalRound ? new Map() : (result?.linkedIssues ?? new Map()),
+    linkedPrs: fatalRound ? new Map() : (result?.linkedPrs ?? new Map()),
+    computed,
+  });
+  const errors = buildBoardErrors({
+    statusError,
+    fetchErrors: result?.errors ?? [],
+    conflictCount: records.filter((t) => isConflict(t.stage, stageOf(computed, t.id))).length,
+    lookupOverflow: result?.lookupOverflow ?? 0,
+  });
+  return { cards, errors };
+}
+
+/** 操作のあとにボードを組み直して送る（reconcile・通知の判定はしない） */
+function publishBoard(loading: boolean = snapshot.loading): void {
+  const { cards, errors } = composeBoard();
+  setSnapshot({ cards, errors, fetchedAt: snapshot.fetchedAt, loading });
+}
+
+/** 計算ステージが前回と変わったタスクだけ、保存済みステージを上書きする */
+function reconcileTasks(result: FetchResult): void {
+  if (!taskStore) return;
+  const records = taskStore.list();
+  const { computed } = computeStages(records, result);
+  for (const t of records) {
+    const r = reconcileStage(t, stageOf(computed, t.id));
+    if (r.changed) taskStore.applyReconcile(t.id, r.stage, r.lastComputedStage);
+  }
+}
+
 async function doRefresh(): Promise<void> {
-  if (!config) return;
+  if (!config || !taskStore) return;
   setSnapshot({ ...snapshot, loading: true });
-  const result = await fetchAll(config.repos);
+  const result = await fetchAll(config.repos, taskStore.list());
   if (result.fatal) {
-    setSnapshot({
-      cards: snapshot.cards,
-      errors: [{ repo: null, message: result.fatal.message }],
-      fetchedAt: snapshot.fetchedAt,
-      loading: false,
-    });
+    // 致命的エラーの回は reconcile・通知の判定・結果の保存をしない
+    statusError = { repo: null, message: result.fatal.message };
+    publishBoard(false);
     return;
   }
-  const cards = computeCards({
-    issues: result.issues,
-    prs: result.prs,
-    inProgressLabel: config.labels.inProgress,
-  });
+  statusError = null;
+  lastFetch = result;
+  // await の後は同期処理だけで、DB から読み直して reconcile する（取得中の手動変更を上書きしない）
+  reconcileTasks(result);
+  const { cards, errors } = composeBoard();
   notifyNewlyReady(newlyReady(prevReadyKeys, cards));
   prevReadyKeys = new Set(cards.filter((c) => c.stage === 'ready').map((c) => c.key));
-  setSnapshot({
-    cards,
-    errors: result.errors,
-    fetchedAt: new Date().toISOString(),
-    loading: false,
-  });
+  setSnapshot({ cards, errors, fetchedAt: new Date().toISOString(), loading: false });
+}
+
+/** 自分の操作で「着手可能」になったカードを、通知しないように前回の集合へ足す */
+function suppressReadyNotice(op: ReadyNoticeOp): void {
+  for (const key of readyKeysToSuppress(op)) prevReadyKeys?.add(key);
+}
+
+function cardLabel(c: Card): string {
+  return c.repo !== null ? `${c.repo}#${c.number} ${c.title}` : c.title;
 }
 
 function notifyNewlyReady(cards: BoardSnapshot['cards']): void {
@@ -106,9 +231,7 @@ function notifyNewlyReady(cards: BoardSnapshot['cards']): void {
   const first = cards[0];
   if (!first) return;
   const body =
-    cards.length === 1
-      ? `${first.repo}#${first.number} ${first.title}`
-      : `${first.repo}#${first.number} ${first.title} ほか ${cards.length - 1} 件`;
+    cards.length === 1 ? cardLabel(first) : `${cardLabel(first)} ほか ${cards.length - 1} 件`;
   const n = new Notification({ title: '着手可能になりました', body, silent: false });
   n.on('click', () => {
     showWindow();
@@ -308,6 +431,104 @@ function registerIpc(): void {
     if (typeof url !== 'string' || !isAllowedExternalUrl(url)) throw new Error('https only');
     await shell.openExternal(url);
   });
+  registerTaskIpc();
+}
+
+const MAX_LINK_INPUT_LENGTH = 500;
+
+/** trim 後 1〜200 文字のタイトルを返す。不正なら例外 */
+function requireTitle(v: unknown): string {
+  const title = parseTitle(v);
+  if (title === null) throw new Error('invalid title');
+  return title;
+}
+
+function requireTaskStore(): TaskStore {
+  if (!taskStore) throw new Error('not ready');
+  return taskStore;
+}
+
+function currentTask(id: number): TaskRecord | undefined {
+  return requireTaskStore()
+    .list()
+    .find((t) => t.id === id);
+}
+
+/** 紐付けの入力を検証して保存する。text が null なら外す */
+function linkTask(kind: 'issue' | 'pr', id: unknown, text: unknown): LinkResult {
+  if (!isTaskId(id)) throw new Error('invalid id');
+  if (text !== null && (typeof text !== 'string' || text.length > MAX_LINK_INPUT_LENGTH)) {
+    throw new Error('invalid link');
+  }
+  const store = requireTaskStore();
+  const task = currentTask(id);
+  if (!task) throw new Error('task not found');
+  let ref: IssueRef | null = null;
+  if (text !== null) {
+    if (!config) throw new Error('config not loaded');
+    const checked = validateLinkInput(text, kind, config.repos);
+    if (!checked.ok) return { ok: false, reason: checked.reason };
+    ref = checked.ref;
+  }
+  // Issue の紐付けを外すとき、その Issue のカードが「着手可能」で戻っても通知しない
+  if (kind === 'issue' && ref === null) {
+    suppressReadyNotice({ kind: 'unlinkIssue', issue: task.issue });
+  }
+  const result = kind === 'issue' ? store.linkIssue(id, ref) : store.linkPr(id, ref);
+  if (result.ok) {
+    publishBoard();
+    refreshAfterLinkChange();
+  }
+  return result;
+}
+
+function registerTaskIpc(): void {
+  ipcMain.handle(IPC.tasksCreate, (event, title: unknown) => {
+    if (!fromMainWindow(event)) throw new Error('forbidden');
+    const id = requireTaskStore().create(requireTitle(title));
+    // 新しいタスクは「着手可能」で作られるが、通知はしない
+    suppressReadyNotice({ kind: 'create', id });
+    publishBoard();
+  });
+  ipcMain.handle(IPC.tasksRename, (event, id: unknown, title: unknown) => {
+    if (!fromMainWindow(event)) throw new Error('forbidden');
+    if (!isTaskId(id)) throw new Error('invalid id');
+    requireTaskStore().rename(id, requireTitle(title));
+    publishBoard();
+  });
+  ipcMain.handle(IPC.tasksSetStage, (event, id: unknown, stage: unknown) => {
+    if (!fromMainWindow(event)) throw new Error('forbidden');
+    if (!isTaskId(id) || !isStage(stage)) throw new Error('invalid stage');
+    requireTaskStore().setStage(id, stage);
+    suppressReadyNotice({ kind: 'setStage', id, stage });
+    publishBoard();
+  });
+  ipcMain.handle(IPC.tasksLinkIssue, (event, id: unknown, text: unknown) => {
+    if (!fromMainWindow(event)) throw new Error('forbidden');
+    return linkTask('issue', id, text);
+  });
+  ipcMain.handle(IPC.tasksLinkPr, (event, id: unknown, text: unknown) => {
+    if (!fromMainWindow(event)) throw new Error('forbidden');
+    return linkTask('pr', id, text);
+  });
+  ipcMain.handle(IPC.tasksSetMemo, (event, id: unknown, memo: unknown) => {
+    if (!fromMainWindow(event)) throw new Error('forbidden');
+    if (!isTaskId(id) || typeof memo !== 'string' || memo.length > MAX_MEMO_LENGTH) {
+      throw new Error('invalid memo');
+    }
+    requireTaskStore().setMemo(id, memo);
+    publishBoard();
+  });
+  ipcMain.handle(IPC.tasksComplete, (event, id: unknown) => {
+    if (!fromMainWindow(event)) throw new Error('forbidden');
+    if (!isTaskId(id)) throw new Error('invalid id');
+    const task = currentTask(id);
+    if (!task) throw new Error('task not found');
+    // 完了で Issue のカードが「着手可能」で戻っても通知しない
+    suppressReadyNotice({ kind: 'complete', issue: task.issue });
+    requireTaskStore().complete(id);
+    publishBoard();
+  });
 }
 
 function startPolling(intervalSec: number): void {
@@ -322,7 +543,7 @@ app.on('before-quit', () => {
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   if (pollTimer) clearInterval(pollTimer);
-  notes?.close();
+  db?.close();
 });
 
 // 全ウィンドウを閉じても常駐し続ける
@@ -365,19 +586,17 @@ void waitForPreviousInstance().then(() => {
     session.defaultSession.setPermissionRequestHandler((_wc, _perm, callback) => callback(false));
 
     const userData = app.getPath('userData');
-    notes = openNotesStore(userData);
+    db = openDatabase(userData);
+    notes = openNotesStore(db);
+    taskStore = openTaskStore(db);
     registerIpc();
     tray = createTray();
     mainWindow = createWindow();
 
     const loaded = loadConfig(userData, isDev ? app.getAppPath() : null);
     if (!loaded.ok) {
-      setSnapshot({
-        cards: [],
-        errors: [{ repo: null, message: loaded.message }],
-        fetchedAt: null,
-        loading: false,
-      });
+      statusError = { repo: null, message: loaded.message };
+      publishBoard(false);
       showWindow();
       return;
     }

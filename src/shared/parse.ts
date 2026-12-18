@@ -7,6 +7,26 @@ export function issueKey(repo: string, number: number): IssueKey {
   return `${repo}#${number}`;
 }
 
+const SHORT_REF_RE = /^([^\s/#]+\/[^\s/#]+)#(\d+)$/;
+const ISSUE_URL_RE = /^https:\/\/github\.com\/([^\s/]+\/[^\s/]+)\/issues\/(\d+)\/?$/;
+const PR_URL_RE = /^https:\/\/github\.com\/([^\s/]+\/[^\s/]+)\/pull\/(\d+)\/?$/;
+
+/**
+ * 紐付け入力から Issue / PR の参照を取り出す（形式だけ見る。リポジトリ名の妥当性は呼び出し側で検証する）。
+ * 受け付けるのは「owner/repo#123」（Issue / PR 共通）と、kind に合う GitHub の URL
+ * （Issue は /issues/、PR は /pull/）。番号は 1 以上の整数。
+ */
+export function parseGithubRef(text: string, kind: 'issue' | 'pr'): IssueRef | null {
+  const trimmed = text.trim();
+  const m =
+    SHORT_REF_RE.exec(trimmed) ?? (kind === 'issue' ? ISSUE_URL_RE : PR_URL_RE).exec(trimmed);
+  if (!m) return null;
+  const repo = m[1];
+  const number = Number(m[2]);
+  if (repo === undefined || !Number.isSafeInteger(number) || number <= 0) return null;
+  return { repo, number };
+}
+
 const BLOCKED_BY_LINE_RE = /^[\s>*_-]*blocked by\b[\s:*_]*(.*)$/gim;
 const ISSUE_REF_RE = /(?:([A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+))?#(\d+)/g;
 

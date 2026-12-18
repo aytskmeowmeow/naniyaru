@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import { IPC, type NaniyaruApi } from '../shared/ipc';
-import type { BoardSnapshot, IssueKey } from '../shared/types';
+import type { BoardSnapshot, IssueKey, LinkResult, Stage } from '../shared/types';
 
 const api: NaniyaruApi = {
   getBoard(): Promise<BoardSnapshot> {
@@ -27,6 +27,27 @@ const api: NaniyaruApi = {
   },
   openExternal(url: string): Promise<void> {
     return ipcRenderer.invoke(IPC.linkOpen, url);
+  },
+  createTask(title: string): Promise<void> {
+    return ipcRenderer.invoke(IPC.tasksCreate, title);
+  },
+  renameTask(id: number, title: string): Promise<void> {
+    return ipcRenderer.invoke(IPC.tasksRename, id, title);
+  },
+  setTaskStage(id: number, stage: Stage): Promise<void> {
+    return ipcRenderer.invoke(IPC.tasksSetStage, id, stage);
+  },
+  linkTaskIssue(id: number, text: string | null): Promise<LinkResult> {
+    return ipcRenderer.invoke(IPC.tasksLinkIssue, id, text);
+  },
+  linkTaskPr(id: number, text: string | null): Promise<LinkResult> {
+    return ipcRenderer.invoke(IPC.tasksLinkPr, id, text);
+  },
+  setTaskMemo(id: number, memo: string): Promise<void> {
+    return ipcRenderer.invoke(IPC.tasksSetMemo, id, memo);
+  },
+  completeTask(id: number): Promise<void> {
+    return ipcRenderer.invoke(IPC.tasksComplete, id);
   },
 };
 

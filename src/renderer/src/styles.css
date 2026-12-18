@@ -301,3 +301,57 @@ button {
   padding: 8px 14px;
   border-radius: 6px;
 }
+
+.task-title {
+  cursor: text;
+}
+.task-input {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  font-size: 12px;
+  padding: 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+}
+.task-new {
+  width: 260px;
+}
+.task-stage {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+.task-links {
+  margin: 6px 0;
+}
+.task-link {
+  margin: 3px 0;
+}
+.task-link-input {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 3px 0;
+}
+.task-link-input .task-input {
+  flex: 1;
+  min-width: 0;
+}
+.link-btn {
+  border: none;
+  background: none;
+  padding: 0 4px;
+  color: var(--accent);
+  cursor: pointer;
+  font-size: 11px;
+}
+.link-btn:hover {
+  text-decoration: underline;
+}
+.task-completable {
+  color: var(--ok);
+}
