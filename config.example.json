@@ -1,0 +1,9 @@
+{
+  "repos": ["owner/name"],
+  "labels": {
+    "inProgress": "in progress"
+  },
+  "pollIntervalSec": 60,
+  "shortcut": "CommandOrControl+Shift+T",
+  "autoUpdate": true
+}
