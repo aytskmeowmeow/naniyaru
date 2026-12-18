@@ -88,9 +88,20 @@ open /Applications/naniyaru.app
 ### リリースの手順
 
 ```bash
-npm version patch          # package.json を上げてコミットし、vX.Y.Z タグを作る
-git push --follow-tags     # タグの push で GitHub Actions が .app を作り、Release に載せる
+# 1. バージョンだけ上げる（コミットとタグは作らない）
+npm version patch --no-git-tag-version
+
+# 2. package.json と package-lock.json をコミットする
+#    メッセージは「英語の1行サマリ + 空行 + 日本語の本文」（例: bump version to 0.1.4）
+git add package.json package-lock.json
+git commit
+
+# 3. タグを作って push する（タグは package.json のバージョンと一致させる）
+git tag -a v0.1.4 -m "v0.1.4"
+git push origin main v0.1.4
 ```
+
+`npm version patch` をそのまま使うと、コミットメッセージがバージョン番号だけになるため使わない。タグと package.json のバージョンが一致しないと、ワークフローは失敗する。
 
 `.github/workflows/release.yml` が macOS ランナーでテストとビルドを行い、`naniyaru-mac-arm64.zip` とそのチェックサムを Release に添付する。使う権限は `GITHUB_TOKEN` だけで、secret は不要。
 
