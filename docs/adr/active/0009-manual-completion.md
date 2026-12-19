@@ -4,7 +4,7 @@
 - 決定日: 2026-12-18
 - 出典: docs/local-tasks「完了」（Q4・R6）
 - 置き換え元: なし
-- テスト: 未作成（一部）。`src/shared/task.test.ts` の `describe('isCompletable')`（Issue が closed、PR が merged / closed のとき完了にできる）と `describe('buildBoard')`（完了にできるかをカードが持つ）が確かめている。手動で完了にしたタスクがボードから消えること、Issue / PR の状態が変わっても自動では完了にならないこと（DB の読み書き）、カードの「完了にできます」の表示は未作成
+- テスト: 未作成（一部）。`src/shared/task.test.ts` の `describe('isCompletable')`（Issue が closed、PR が merged / closed のとき完了にできる）と `describe('buildBoard')`（完了にできるかをカードが持つ）が確かめている。`src/main/db.test.ts` の `describe('完了は手動だけ（ADR-0009）')`（完了にしたタスクが未完了の一覧から消え行は残る、自動の上書きの書き込みでは完了にならない）が DB の読み書きを確かめている。取得の流れ全体（`src/main/index.ts`）で Issue / PR の状態が変わっても完了にならないこと、カードの「完了にできます」の表示は未作成
 
 ## 決定
 

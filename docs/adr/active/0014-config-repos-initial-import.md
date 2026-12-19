@@ -4,7 +4,7 @@
 - 決定日: 2026-12-19
 - 出典: docs/projects「config.json の扱い（U1 / U2）」（U1・U2・U18-4・U29）、docs/projects「既存データの移行」
 - 置き換え元: なし
-- テスト: 未作成（一部）。既存: `src/shared/project.test.ts` の `describe('planConfigImport')`（プロジェクトの有無と取り込み済みかどうかで取り込むかを決める）、`src/main/config.test.ts` の `describe('validateConfig の repos')`（`repos` が無くても通る）。未作成: 取り込みで「default」という名前のプロジェクトができ、既存のタスク（完了済みを含む）がそこに所属すること、読み込み失敗中にプロジェクトの作成・変更・削除が拒否されることを確かめる DB・main のテスト
+- テスト: 未作成（一部）。既存: `src/shared/project.test.ts` の `describe('planConfigImport')`（プロジェクトの有無と取り込み済みかどうかで取り込むかを決める）、`src/main/config.test.ts` の `describe('validateConfig の repos')`（`repos` が無くても通る）、`src/main/db.test.ts` の `describe('config.json の repos の取り込み（ADR-0014）')`（取り込みで「default」という名前のプロジェクトができ、取り込んだ後は読まない）。未作成: 既存のタスク（完了済みを含む）がそこに所属すること（版 2 の移行で所属させる処理が無くなっている。docs/adr-db-tests U1）、読み込み失敗中にプロジェクトの作成・変更・削除が拒否されることを確かめる main のテスト
 
 ## 決定
 
