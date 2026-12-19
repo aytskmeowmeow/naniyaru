@@ -115,7 +115,8 @@ tasks に project_id INTEGER を追加（NULL 可）
 - `Menu.setApplicationMenu` で設定する（Dock 表示中＝通常アプリのときだけ画面上部に出る）。プロジェクトの作成・改名・削除のたびに組み直す
   - naniyaru: `role: 'about'`、「プロジェクト設定…」（⌘,。前面のプロジェクトのウィンドウに `ui:openSettings` を送る。前面が作成画面・無しなら何もしない）、「新しいプロジェクト…」（⌘N）、`role: 'quit'`
   - 編集: `role: 'editMenu'`
-  - 表示: 「今すぐ更新」（⌘R。前面のプロジェクトだけ。既定メニューの再読み込み ⌘R はこのメニューで置き換わる）
+  - 表示: 「今すぐ更新」（⌘R。前面のプロジェクトだけ。既定メニューの再読み込み ⌘R はこのメニューで置き換わる）、区切り線、フルスクリーンの項目（下記）
+  - フルスクリーンの項目（design.md のアプリメニュー節、動作確認での指摘）: macOS（AppKit）が自動で差し込む「フルスクリーンにする」は、`app` の ready より前に `systemPreferences.setUserDefault('NSFullScreenMenuItemEverywhere', 'boolean', false)` で止め、代わりに自前の `role: 'togglefullscreen'` の項目を置く（動作とショートカット ⌃⌘F は role に任せ、`label` だけを上書きする）。文言は純粋関数 `fullScreenMenuLabel(isFullScreen: boolean): string`（`src/shared/menuLabel.ts`、テストは `menuLabel.test.ts`）で、偽なら「フルスクリーンにする」、真なら「フルスクリーンを解除」。`buildAppMenu` の deps に `frontIsFullScreen: boolean` を足し、`rebuildAppMenu()` が `BrowserWindow.getFocusedWindow()?.isFullScreen() ?? false` を渡す。macOS では作った後のメニュー項目の `label` を変えても反映されないので、状態が変わるたびにアプリメニューを組み直す: `browser-window-focus` / `browser-window-blur` のリスナーを `updateFrontProjectMenuItems` から `rebuildAppMenu` に替え（`rebuildAppMenu` の最後で `updateFrontProjectMenuItems` を呼ぶので U27 の灰色表示も保たれる）、`app` の `browser-window-created` で各ウィンドウの `enter-full-screen` / `leave-full-screen` に `rebuildAppMenu` を付ける。これらのイベントからの組み直しは、終了処理中（`quitting`）は行わない（`will-quit` で DB を閉じた後に `listProjects()` を呼ばないため。`rebuildAppMenuUnlessQuitting()` を通す）。組み直しのたびに `listProjects()`（DB の読み取り）が走るが、件数が少なく頻度もフォーカスの切り替え程度なので許容する。実機で確かめる項目: AppKit の自動の項目が消えて重複しないこと、文言が切り替わること
   - ウィンドウ: `role: 'minimize'`（⌘M）、`role: 'close'`（⌘W）、区切り線、プロジェクト一覧（選ぶとそのウィンドウを開く / 前面に出す）。`role: 'windowMenu'` は使わない（プロジェクト一覧を同じメニューに足せないため、標準項目を個別の role で並べる）。⌘W はウィンドウの `close` を発火するので、プロジェクトのウィンドウは既存の close ハンドラで hide、作成画面は destroy になり、閉じるボタンと同じ挙動になる
 - 前面のウィンドウは `BrowserWindow.getFocusedWindow()` から `webContents.id` で引く
 - 作成画面が前面のときの 2 項目（design.md U27）: 「プロジェクト設定…」と「今すぐ更新」に `id`（`appMenu.ts` で定数として export する）を付け、`index.ts` の `updateFrontProjectMenuItems()` が `Menu.getApplicationMenu()?.getMenuItemById(id)` の `enabled` を「前面がプロジェクトのウィンドウか」（`windows.focusedContext()?.kind === 'board'`）に合わせる。呼ぶのは `rebuildAppMenu()` の最後（`setApplicationMenu` の直後。どこから組み直しても漏れないように、呼び出し側ではなく関数の中で呼ぶ。作成→ボードの付け替えも `rebuildMenus()` を通るのでここで反映される）と、`app` の `browser-window-focus` / `browser-window-blur`。前面が無いとき（他アプリへ切り替えた後）も押せない表示になるが、そのときアプリメニューは見えないので問題ない。メニューを組み直さずに `enabled` だけ変えるのは、フォーカスのたびにメニュー全体を作り直さないため。押されたときの `click` 内の `kind === 'board'` の確認は残す（念のため）。テストは書かない（メニューは動作確認で見る方針）
@@ -213,6 +214,7 @@ tasks に project_id INTEGER を追加（NULL 可）
 | ステップ 3 で足したもの: `parseStoredProjectId`（`lastOpenedProjectId` を読む）/ `resolveLastOpenedProject`（「最後に開いたプロジェクト」の解決。`pickStartupWindows` と左クリック・ショートカットで共用）/ `remainingSuppressedRepos`（通知抑止の解除）/ `filterByRepos`（`lastFetch` を今のリポジトリで絞る）/ `findRepoOwner`（追加前の DB 確認） | `src/shared/project.ts` |
 | `parseRepoView` / `repoCheckFailureReason`（テストは `ghParseRepo.test.ts`） | `src/main/ghParse.ts` |
 | `nonEmptyRepoTexts` / `splitReasonLines` | `src/shared/projectForm.ts` |
+| `fullScreenMenuLabel` | `src/shared/menuLabel.ts`（新規。テストは `menuLabel.test.ts`） |
 | `validateConfig` の `repos` 任意化、`loadConfig` の「config.json が無いとき既定値」（既存関数の変更） | `src/main/config.ts` |
 
 ### テスト
@@ -266,6 +268,7 @@ tasks に project_id INTEGER を追加（NULL 可）
 - ステップ 5（ボード外のブロッカー）完了: `types.ts` の `BlockerPlace` に `'offBoard'`、`project.ts` に `markOffBoardBlockers` / `countOffBoardBlockerCards` / `buildProjectErrors`、`shouldShowProjectsTrayAlert` にボード外ブロッカーの条件（cards の型に `openBlockers` を追加）、`index.ts` の `composeBoard` で `buildBoard` の後に `markOffBoardBlockers`・エラー欄は `buildProjectErrors`、`CardView.tsx` に「⚠ ボード外のブロッカーがあります。」（`warn`）、バッジは `offBoard` が「ボード外」・`external` が「open」、`App.tsx` のトースト文言を「<key> はこのプロジェクトのボードにありません」に、`project.test.ts` にテスト追加
   - 実装時の判断: `stage.ts` は `BlockerPlace` を返すだけで分岐が無いため変更なし。既存テストの修正は不要だった。実機の動作確認はまだ
 - ステップ 6（U19〜U30 の回答の反映）: 完了。U27（`updateFrontProjectMenuItems()` は `rebuildAppMenu()` の中で呼ぶ）、README（U30）、`src` 配下の「暫定」の表記の削除（9 か所）。lint / typecheck / test（211 件）/ build: pass。U27 の灰色表示は実機の確認はまだ（全ステップ完了）
+- 動作確認での指摘（フルスクリーンの項目の文言）: 完了。`menuLabel.ts` / `menuLabel.test.ts`、`appMenu.ts` の「表示」、`index.ts` の AppKit の自動項目の停止と組み直しのイベント。差分が小さいので、コードレビューはオーケストレーターが直接読んで行い、終了処理中に閉じた DB を読む恐れ（blur → `listProjects()`）を見つけて `rebuildAppMenuUnlessQuitting()` で防いだ。実機の確認はまだ（AppKit の自動項目が消えること、文言の切り替え）
 
 ## 既知の制約・TODO
 
