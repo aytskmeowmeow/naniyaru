@@ -6,7 +6,9 @@ dist/
 
 # ローカル設定・ローカルDB（コミットしない）
 config.json
-.claude/
+# プロジェクトの skill だけはコミットする
+.claude/*
+!.claude/skills/
 *.db
 *.db-journal
 *.db-wal
