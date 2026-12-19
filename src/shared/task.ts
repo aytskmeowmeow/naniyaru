@@ -55,7 +55,7 @@ export function mergeMemo(taskMemo: string, issueMemo: string): string {
 export type ValidatedLink = { ok: true; ref: IssueRef } | { ok: false; reason: string };
 
 /**
- * 紐付け入力の検証。形式 → リポジトリ名 → config.repos に含まれるか、の順に見る。
+ * 紐付け入力の検証。形式 → リポジトリ名 → プロジェクトのリポジトリ（repos）に含まれるか、の順に見る。
  * Issue / PR が実在するかは確認しない。
  */
 export function validateLinkInput(
@@ -76,10 +76,13 @@ export function validateLinkInput(
   if (!REPO_NAME_RE.test(ref.repo)) {
     return { ok: false, reason: `リポジトリ名 ${ref.repo} の形式が正しくありません` };
   }
-  if (!repos.includes(ref.repo)) {
-    return { ok: false, reason: `${ref.repo} は config.json の repos にありません` };
+  // GitHub のリポジトリ名は大文字小文字を区別しない。保存はプロジェクト側の表記に揃える
+  const lower = ref.repo.toLowerCase();
+  const matched = repos.find((r) => r.toLowerCase() === lower);
+  if (matched === undefined) {
+    return { ok: false, reason: `${ref.repo} はこのプロジェクトのリポジトリにありません` };
   }
-  return { ok: true, ref };
+  return { ok: true, ref: { ...ref, repo: matched } };
 }
 
 export interface TaskStageInput {

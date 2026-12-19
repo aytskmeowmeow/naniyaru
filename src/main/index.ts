@@ -1,6 +1,7 @@
 import {
   app,
   BrowserWindow,
+  dialog,
   globalShortcut,
   ipcMain,
   Menu,
@@ -13,9 +14,26 @@ import {
   type MenuItemConstructorOptions,
 } from 'electron';
 import { spawn } from 'node:child_process';
-import path from 'node:path';
 import { IPC } from '../shared/ipc';
-import { isAllowedExternalUrl, issueKey, REPO_NAME_RE } from '../shared/parse';
+import { isAllowedExternalUrl, issueKey, parseRepoInput, REPO_NAME_RE } from '../shared/parse';
+import {
+  dedupeRepos,
+  excludeSuppressedRepos,
+  filterByRepos,
+  findRepoOwner,
+  parseOpenProjectIds,
+  buildProjectErrors,
+  markOffBoardBlockers,
+  parseProjectName,
+  parseStoredProjectId,
+  pickStartupWindows,
+  projectDeleteBlockedReason,
+  projectDeleteConfirmText,
+  remainingSuppressedRepos,
+  resolveLastOpenedProject,
+  shouldShowProjectsTrayAlert,
+  sumReady,
+} from '../shared/project';
 import { computeCards, newlyReady } from '../shared/stage';
 import {
   buildBoard,
@@ -29,12 +47,10 @@ import {
   type TaskRecord,
 } from '../shared/task';
 import {
-  buildBoardErrors,
   isTaskId,
   parseTitle,
   readyKeysToSuppress,
   selectBoardComputed,
-  shouldShowTrayAlert,
   type ReadyNoticeOp,
 } from '../shared/taskOps';
 import type {
@@ -43,22 +59,35 @@ import type {
   IssueKey,
   IssueRef,
   LinkResult,
+  ProjectDeleteResult,
+  ProjectOpResult,
+  ProjectView,
   RepoError,
+  WindowContext,
 } from '../shared/types';
 import { loadConfig, type AppConfig } from './config';
 import {
+  APP_STATE_KEYS,
   MAX_MEMO_LENGTH,
+  openAppStateStore,
   openDatabase,
   openNotesStore,
+  openProjectStore,
   openTaskStore,
+  type AppStateStore,
   type Db,
   type NotesStore,
+  type ProjectRecord,
+  type ProjectStore,
   type TaskStore,
 } from './db';
 import { fetchAll, type FetchResult } from './fetcher';
+import { checkRepoExists } from './gh';
 import { UpdateController } from './autoUpdate';
+import { buildAppMenu, MENU_ID_PROJECT_SETTINGS, MENU_ID_REFRESH_FRONT } from './appMenu';
+import { WindowManager, type SenderContext } from './windows';
 
-/** 更新後の再起動で付ける引数。付いていたら起動時にウィンドウを出さず、通知だけ出す */
+/** 更新後の再起動で付ける引数。付いていたら更新完了の通知を出し、ウィンドウを背面に開く（design.md U19） */
 const UPDATED_ARG = '--naniyaru-updated=';
 /** 更新後の再起動で、終了を待つ古いプロセスの pid を渡す引数 */
 const WAIT_PID_ARG = '--naniyaru-wait-pid=';
@@ -67,63 +96,136 @@ const OPEN = '/usr/bin/open';
 const UPDATE_FIRST_CHECK_MS = 10_000;
 const UPDATE_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
-let mainWindow: BrowserWindow | null = null;
+/** プロジェクトごとに持つ取得・表示の状態 */
+interface ProjectRuntime {
+  /** 最後に成功した取得結果。一度も成功していなければ null（紐づけは全部状態不明になる） */
+  lastFetch: FetchResult | null;
+  /** 前回の「着手可能」集合。初回は null（初回は通知しない） */
+  prevReadyKeys: Set<IssueKey> | null;
+  snapshot: BoardSnapshot;
+  refreshing: Promise<RefreshOutcome> | null;
+  /** 取得中に紐付けが変わったとき、今の取得が終わった後にもう 1 回取得する */
+  refreshQueued: boolean;
+  /** 追加したばかりで、次に Issue 一覧の取得に成功するまで「着手可能」を通知しないリポジトリ */
+  suppressRepos: Set<string>;
+}
+
+/** 1 プロジェクトの取得の結果。fatal なら全体の取得をそこで止める */
+type RefreshOutcome = 'ok' | 'fatal' | 'skipped';
+
 let tray: Tray | null = null;
 let trayMenu: Menu | null = null;
 let updater: UpdateController | null = null;
 let db: Db | null = null;
 let notes: NotesStore | null = null;
 let taskStore: TaskStore | null = null;
+let projectStore: ProjectStore | null = null;
+let appState: AppStateStore | null = null;
 let config: AppConfig | null = null;
+/** config.json の読み込みに失敗した理由。失敗している間はプロジェクトの作成・変更を拒否する */
+let configErrorMessage: string | null = null;
 let pollTimer: NodeJS.Timeout | null = null;
-let refreshing: Promise<void> | null = null;
-/** 取得中に紐付けが変わったとき、今の取得が終わった後にもう 1 回取得する */
-let refreshQueued = false;
-/** 最後に成功した取得結果。一度も成功していなければ null（紐づけは全部状態不明になる） */
-let lastFetch: FetchResult | null = null;
-/** 致命的な gh エラー・設定の読み込み失敗。あればエラー欄にこれだけを出す */
-let statusError: RepoError | null = null;
+let refreshingAll: Promise<void> | null = null;
+/** 致命的な gh エラー・設定の読み込み失敗。あれば全ウィンドウのエラー欄にこれだけを出す */
+let globalError: RepoError | null = null;
 let quitting = false;
-/** 前回の「着手可能」集合。初回は null（初回は通知しない） */
-let prevReadyKeys: Set<IssueKey> | null = null;
 
-let snapshot: BoardSnapshot = { cards: [], errors: [], fetchedAt: null, loading: true };
-/** 取得のたびに消えない種類のエラー（ショートカット登録失敗など） */
+const runtimes = new Map<number, ProjectRuntime>();
+/** 取得のたびに消えない種類のエラー（ショートカット登録失敗など）。全ウィンドウに出す */
 const persistentErrors: RepoError[] = [];
 
 const isDev = !app.isPackaged;
 
-function setSnapshot(next: BoardSnapshot): void {
+const windows = new WindowManager({
+  isDev,
+  isQuitting: () => quitting,
+  onShownProjectsChange: (ids) => appState?.set(APP_STATE_KEYS.openProjectIds, JSON.stringify(ids)),
+  onAllHidden: () => void updater?.onWindowHidden(),
+  onBoardFocused: (projectId) => saveLastOpened(projectId),
+});
+
+function newRuntime(suppressRepos: readonly string[] = []): ProjectRuntime {
+  return {
+    lastFetch: null,
+    prevReadyKeys: null,
+    snapshot: { cards: [], errors: [], fetchedAt: null, loading: true },
+    refreshing: null,
+    refreshQueued: false,
+    suppressRepos: new Set(suppressRepos),
+  };
+}
+
+function listProjects(): ProjectRecord[] {
+  return projectStore?.list() ?? [];
+}
+
+function requireProjectStore(): ProjectStore {
+  if (!projectStore) throw new Error('not ready');
+  return projectStore;
+}
+
+function saveLastOpened(projectId: number): void {
+  appState?.set(APP_STATE_KEYS.lastOpenedProjectId, String(projectId));
+}
+
+/** 全体のエラー（作成画面に出す分。design.md U21） */
+function globalErrors(): RepoError[] {
+  return globalError ? [...persistentErrors, globalError] : [...persistentErrors];
+}
+
+function windowContextFor(ctx: SenderContext): WindowContext {
+  if (ctx.kind === 'create') return { kind: 'create', errors: globalErrors() };
+  const name = projectStore?.get(ctx.projectId)?.name ?? '';
+  return { kind: 'board', projectId: ctx.projectId, name };
+}
+
+/** 全体のエラーが変わったら、作成画面のウィンドウへ文脈を送り直す */
+function sendCreateContext(): void {
+  const win = windows.createWindow();
+  if (win && !win.isDestroyed()) {
+    win.webContents.send(IPC.windowContext, windowContextFor({ kind: 'create' }));
+  }
+}
+
+function setGlobalError(next: RepoError | null): void {
+  if (globalError === next) return;
+  globalError = next;
+  sendCreateContext();
+}
+
+function setProjectSnapshot(projectId: number, next: BoardSnapshot): void {
+  const rt = runtimes.get(projectId);
+  if (!rt) return;
   const rest = next.errors.filter((e) => !persistentErrors.includes(e));
-  snapshot = { ...next, errors: [...persistentErrors, ...rest] };
+  rt.snapshot = { ...next, errors: [...persistentErrors, ...rest] };
   updateTrayTitle();
-  mainWindow?.webContents.send(IPC.boardUpdated, snapshot);
+  const win = windows.boardWindow(projectId);
+  if (win && !win.isDestroyed()) win.webContents.send(IPC.boardUpdated, rt.snapshot);
 }
 
 function updateTrayTitle(): void {
   if (!tray) return;
-  const ready = snapshot.cards.filter((c) => c.stage === 'ready').length;
-  const hasError = shouldShowTrayAlert(snapshot.errors.length, snapshot.cards);
+  const snapshots = [...runtimes.values()].map((rt) => rt.snapshot);
+  const ready = sumReady(snapshots);
+  const hasError = shouldShowProjectsTrayAlert(
+    snapshots.map((s) => ({ errorCount: s.errors.length, cards: s.cards })),
+    (globalError ? 1 : 0) + persistentErrors.length,
+  );
   tray.setTitle(hasError ? '着手 !' : `着手 ${ready}`);
   tray.setToolTip(`着手可能: ${ready} 件`);
 }
 
-async function refresh(): Promise<void> {
-  if (refreshing) return refreshing;
-  refreshing = doRefresh().finally(() => {
-    refreshing = null;
-    if (refreshQueued) {
-      refreshQueued = false;
-      void refresh();
-    }
-  });
-  return refreshing;
+/** 取得結果のうち、今のプロジェクトのリポジトリの Issue / PR だけを残す（外したリポジトリを次の取得を待たずに消す） */
+function filterFetch(result: FetchResult, repos: readonly string[]): FetchResult {
+  return {
+    ...result,
+    issues: filterByRepos(result.issues, repos),
+    prs: filterByRepos(result.prs, repos),
+  };
 }
 
-/** 紐付けを変えた操作のあとの取得。取得中なら、終わった後にもう 1 回取得する */
-function refreshAfterLinkChange(): void {
-  if (refreshing) refreshQueued = true;
-  else void refresh();
+function viewFetch(result: FetchResult | null, repos: readonly string[]): FetchResult | null {
+  return result ? filterFetch(result, repos) : null;
 }
 
 /** 各タスクの計算ステージ。取得結果が無ければ、紐づけがあるタスクは 'unknown' */
@@ -157,138 +259,222 @@ function computeStages(
 }
 
 /** 最後に成功した取得結果と DB の最新のタスクから、カードとエラー欄を組み立てる（reconcile はしない） */
-function composeBoard(): { cards: Card[]; errors: RepoError[] } {
-  const records = taskStore?.list() ?? [];
-  const result = lastFetch;
+function composeBoard(projectId: number): { cards: Card[]; errors: RepoError[] } {
+  const rt = runtimes.get(projectId);
+  const project = projectStore?.get(projectId);
+  if (!rt || !project) return { cards: [], errors: [] };
+  const records = taskStore?.list(projectId) ?? [];
+  const result = viewFetch(rt.lastFetch, project.repos);
   // 致命的エラーの回は、Issue カードは前回の結果のまま、タスクの紐づけは全部状態不明にする
   const { issueCards, computed: fetchedComputed } = computeStages(records, result);
-  const fatalRound = statusError !== null;
+  const fatalRound = globalError !== null;
   const computed = selectBoardComputed(fatalRound, records, fetchedComputed);
-  const cards = buildBoard({
-    issueCards,
-    tasks: records,
-    linkedIssues: fatalRound ? new Map() : (result?.linkedIssues ?? new Map()),
-    linkedPrs: fatalRound ? new Map() : (result?.linkedPrs ?? new Map()),
-    computed,
-  });
-  const errors = buildBoardErrors({
-    statusError,
-    fetchErrors: result?.errors ?? [],
-    conflictCount: records.filter((t) => isConflict(t.stage, stageOf(computed, t.id))).length,
-    lookupOverflow: result?.lookupOverflow ?? 0,
-  });
+  const cards = markOffBoardBlockers(
+    buildBoard({
+      issueCards,
+      tasks: records,
+      linkedIssues: fatalRound ? new Map() : (result?.linkedIssues ?? new Map()),
+      linkedPrs: fatalRound ? new Map() : (result?.linkedPrs ?? new Map()),
+      computed,
+    }),
+    project.repos,
+  );
+  const errors = buildProjectErrors(
+    {
+      statusError: globalError,
+      fetchErrors: result?.errors ?? [],
+      conflictCount: records.filter((t) => isConflict(t.stage, stageOf(computed, t.id))).length,
+      lookupOverflow: result?.lookupOverflow ?? 0,
+    },
+    cards,
+  );
   return { cards, errors };
 }
 
 /** 操作のあとにボードを組み直して送る（reconcile・通知の判定はしない） */
-function publishBoard(loading: boolean = snapshot.loading): void {
-  const { cards, errors } = composeBoard();
-  setSnapshot({ cards, errors, fetchedAt: snapshot.fetchedAt, loading });
+function publishProject(projectId: number, loading?: boolean): void {
+  const rt = runtimes.get(projectId);
+  if (!rt) return;
+  const { cards, errors } = composeBoard(projectId);
+  setProjectSnapshot(projectId, {
+    cards,
+    errors,
+    fetchedAt: rt.snapshot.fetchedAt,
+    loading: loading ?? rt.snapshot.loading,
+  });
 }
 
 /** 計算ステージが前回と変わったタスクだけ、保存済みステージを上書きする */
-function reconcileTasks(result: FetchResult): void {
+function reconcileTasks(projectId: number, result: FetchResult): void {
   if (!taskStore) return;
-  const records = taskStore.list();
+  const records = taskStore.list(projectId);
   const { computed } = computeStages(records, result);
   for (const t of records) {
     const r = reconcileStage(t, stageOf(computed, t.id));
-    if (r.changed) taskStore.applyReconcile(t.id, r.stage, r.lastComputedStage);
+    if (r.changed) taskStore.applyReconcile(projectId, t.id, r.stage, r.lastComputedStage);
   }
 }
 
-async function doRefresh(): Promise<void> {
-  if (!config || !taskStore) return;
-  setSnapshot({ ...snapshot, loading: true });
-  const result = await fetchAll(config.repos, taskStore.list());
+/** 1 プロジェクトを取得する。取得中なら今の取得に合流する */
+function refreshProject(projectId: number): Promise<RefreshOutcome> {
+  const rt = runtimes.get(projectId);
+  if (!rt) return Promise.resolve('skipped');
+  if (rt.refreshing) return rt.refreshing;
+  rt.refreshing = doRefreshProject(projectId, rt)
+    .catch((e: unknown): RefreshOutcome => {
+      // 想定外の例外でも「更新中…」を残さない
+      console.error('refresh failed', e);
+      if (runtimes.get(projectId) === rt) publishProject(projectId, false);
+      return 'skipped';
+    })
+    .finally(() => {
+      rt.refreshing = null;
+      if (rt.refreshQueued) {
+        rt.refreshQueued = false;
+        // 削除（アーカイブ）されたプロジェクトの予約は捨てる
+        if (runtimes.get(projectId) === rt) void refreshProject(projectId);
+      }
+    });
+  return rt.refreshing;
+}
+
+/** 紐付け・リポジトリを変えた操作のあとの取得。取得中なら、終わった後にもう 1 回取得する */
+function requestRefresh(projectId: number): void {
+  const rt = runtimes.get(projectId);
+  if (!rt) return;
+  if (rt.refreshing) rt.refreshQueued = true;
+  else void refreshProject(projectId);
+}
+
+/** 全プロジェクトを id 順に 1 つずつ取得する（gh の同時実行数をプロジェクト数に比例させない） */
+function refreshAll(): Promise<void> {
+  if (refreshingAll) return refreshingAll;
+  refreshingAll = (async (): Promise<void> => {
+    for (const p of listProjects()) {
+      // 致命的エラーなら残りも同じエラーになるので取得しない
+      if ((await refreshProject(p.id)) === 'fatal') {
+        // 取得しなかったプロジェクトの読み込み中も戻す
+        for (const id of runtimes.keys()) publishProject(id, false);
+        break;
+      }
+    }
+  })().finally(() => {
+    refreshingAll = null;
+  });
+  return refreshingAll;
+}
+
+async function doRefreshProject(projectId: number, rt: ProjectRuntime): Promise<RefreshOutcome> {
+  const project = projectStore?.get(projectId);
+  if (!config || !taskStore || !project) return 'skipped';
+  // 回の開始時に渡すリポジトリを控え、完了時に通知抑止の解除に使う
+  const repos = project.repos;
+  setProjectSnapshot(projectId, { ...rt.snapshot, loading: true });
+  const result = await fetchAll(repos, taskStore.list(projectId));
+  // 取得中に削除（アーカイブ）されたら結果を捨てる
+  if (runtimes.get(projectId) !== rt) return 'skipped';
   if (result.fatal) {
-    // 致命的エラーの回は reconcile・通知の判定・結果の保存をしない
-    statusError = { repo: null, message: result.fatal.message };
-    publishBoard(false);
-    return;
+    // 致命的エラーの回は reconcile・通知の判定・結果の保存をしない。全プロジェクトを組み直す
+    setGlobalError({ repo: null, message: result.fatal.message });
+    for (const id of runtimes.keys()) publishProject(id, id === projectId ? false : undefined);
+    return 'fatal';
   }
-  statusError = null;
-  lastFetch = result;
+  // リポジトリ 0 件のプロジェクトは gh を呼ばないので、致命的エラーを消す根拠にしない
+  if (repos.length > 0 && globalError !== null) {
+    setGlobalError(null);
+    for (const id of runtimes.keys()) if (id !== projectId) publishProject(id);
+  }
+  rt.lastFetch = result;
   // await の後は同期処理だけで、DB から読み直して reconcile する（取得中の手動変更を上書きしない）
-  reconcileTasks(result);
-  const { cards, errors } = composeBoard();
-  notifyNewlyReady(newlyReady(prevReadyKeys, cards));
-  prevReadyKeys = new Set(cards.filter((c) => c.stage === 'ready').map((c) => c.key));
-  setSnapshot({ cards, errors, fetchedAt: new Date().toISOString(), loading: false });
+  reconcileTasks(projectId, filterFetch(result, projectStore?.get(projectId)?.repos ?? repos));
+  const { cards, errors } = composeBoard(projectId);
+  // 追加したばかりのリポジトリのカードは通知候補から除く。prevReadyKeys は全カードから作る
+  const candidates = excludeSuppressedRepos(cards, rt.suppressRepos);
+  notifyNewlyReady(projectId, newlyReady(rt.prevReadyKeys, candidates));
+  rt.prevReadyKeys = new Set(cards.filter((c) => c.stage === 'ready').map((c) => c.key));
+  rt.suppressRepos = remainingSuppressedRepos(rt.suppressRepos, repos, result.issueRepos);
+  setProjectSnapshot(projectId, {
+    cards,
+    errors,
+    fetchedAt: new Date().toISOString(),
+    loading: false,
+  });
+  return 'ok';
 }
 
 /** 自分の操作で「着手可能」になったカードを、通知しないように前回の集合へ足す */
-function suppressReadyNotice(op: ReadyNoticeOp): void {
-  for (const key of readyKeysToSuppress(op)) prevReadyKeys?.add(key);
+function suppressReadyNotice(projectId: number, op: ReadyNoticeOp): void {
+  const prev = runtimes.get(projectId)?.prevReadyKeys;
+  for (const key of readyKeysToSuppress(op)) prev?.add(key);
 }
 
 function cardLabel(c: Card): string {
   return c.repo !== null ? `${c.repo}#${c.number} ${c.title}` : c.title;
 }
 
-function notifyNewlyReady(cards: BoardSnapshot['cards']): void {
+/** プロジェクトごとに 1 件通知する。クリックでそのプロジェクトのウィンドウを開いてカードへジャンプする */
+function notifyNewlyReady(projectId: number, cards: BoardSnapshot['cards']): void {
   if (cards.length === 0 || !Notification.isSupported()) return;
   const first = cards[0];
   if (!first) return;
   const body =
     cards.length === 1 ? cardLabel(first) : `${cardLabel(first)} ほか ${cards.length - 1} 件`;
   const n = new Notification({ title: '着手可能になりました', body, silent: false });
-  n.on('click', () => {
-    showWindow();
-    mainWindow?.webContents.send(IPC.boardFocus, first.key);
-  });
+  n.on('click', () => void openProjectWindow(projectId, { focusKey: first.key }));
   n.show();
 }
 
-function createWindow(): BrowserWindow {
-  const win = new BrowserWindow({
-    width: 1400,
-    height: 860,
-    show: false,
-    title: 'naniyaru',
-    webPreferences: {
-      preload: path.join(__dirname, '../preload/index.js'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-      webSecurity: true,
-    },
-  });
-
-  // ウィンドウ内での遷移・新規ウィンドウは禁止。https のリンクだけ既定ブラウザで開く
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    if (isAllowedExternalUrl(url)) void shell.openExternal(url);
-    return { action: 'deny' };
-  });
-  win.webContents.on('will-navigate', (event, url) => {
-    if (url !== win.webContents.getURL()) event.preventDefault();
-  });
-
-  win.on('close', (event) => {
-    if (!quitting) {
-      event.preventDefault();
-      win.hide();
+/**
+ * プロジェクトのウィンドウを開く（あれば前面に出す）。存在しない id なら何もしない
+ * （削除前に出した通知を後でクリックした場合）
+ */
+async function openProjectWindow(
+  projectId: number,
+  options: { focusKey?: IssueKey; background?: boolean } = {},
+): Promise<void> {
+  const project = projectStore?.get(projectId);
+  if (!project) return;
+  const existing = windows.boardWindow(projectId);
+  const win = windows.ensureBoardWindow(projectId, project.name);
+  if (options.focusKey !== undefined) {
+    // 読み込み前のウィンドウは board:focus を取りこぼすので、renderer が取りに来るまで保留する
+    if (existing && !existing.webContents.isLoading()) {
+      existing.webContents.send(IPC.boardFocus, options.focusKey);
+    } else {
+      windows.setPendingFocus(win, options.focusKey);
     }
+  }
+  await windows.present(win, { background: options.background ?? false });
+}
+
+/** 作成画面のウィンドウを開く（あれば前面に出す） */
+async function openCreateWindow(options: { background?: boolean } = {}): Promise<void> {
+  await windows.present(windows.ensureCreateWindow(), {
+    background: options.background ?? false,
   });
-  // 自動更新の準備ができていれば、ウィンドウを閉じたタイミングで入れ替える
-  win.on('hide', () => void updater?.onWindowHidden());
-
-  const devUrl = process.env['ELECTRON_RENDERER_URL'];
-  if (isDev && devUrl) void win.loadURL(devUrl);
-  else void win.loadFile(path.join(__dirname, '../renderer/index.html'));
-  return win;
 }
 
-function showWindow(): void {
-  if (!mainWindow) mainWindow = createWindow();
-  mainWindow.show();
-  mainWindow.focus();
-  app.focus({ steal: true });
+/** 最後に開いたプロジェクトの解決（削除されていればいちばん古いもの）。0 件なら null */
+function lastOpenedProjectId(): number | null {
+  return resolveLastOpenedProject(
+    listProjects().map((p) => p.id),
+    parseStoredProjectId(appState?.get(APP_STATE_KEYS.lastOpenedProjectId) ?? null),
+  );
 }
 
+/** メニューバーの左クリック・ショートカットなど: 最後に開いたウィンドウ（0 件なら作成画面）を出す */
+function showLastOpened(): void {
+  const id = lastOpenedProjectId();
+  if (id === null) void openCreateWindow();
+  else void openProjectWindow(id);
+}
+
+/** メニューバーの左クリック。表示中かつ前面なら閉じる（ボードは hide、作成画面は破棄） */
 function toggleWindow(): void {
-  if (mainWindow?.isVisible() && mainWindow.isFocused()) mainWindow.hide();
-  else showWindow();
+  const id = lastOpenedProjectId();
+  const win = id === null ? windows.createWindow() : windows.boardWindow(id);
+  if (win && !win.isDestroyed() && win.isVisible() && win.isFocused()) win.close();
+  else showLastOpened();
 }
 
 function updateMenuItems(): MenuItemConstructorOptions[] {
@@ -324,15 +510,57 @@ function updateMenuItems(): MenuItemConstructorOptions[] {
 }
 
 function rebuildTrayMenu(): void {
+  const projectItems: MenuItemConstructorOptions[] = listProjects().map((p) => ({
+    label: p.name,
+    click: () => void openProjectWindow(p.id),
+  }));
   trayMenu = Menu.buildFromTemplate([
-    { label: 'ウィンドウを開く', click: showWindow },
-    { label: '今すぐ更新', click: () => void refresh() },
+    ...projectItems,
+    { label: '新しいプロジェクト…', click: () => void openCreateWindow() },
+    { type: 'separator' },
+    { label: '今すぐ更新', click: () => void refreshAll() },
     { type: 'separator' },
     { label: `naniyaru v${app.getVersion()}`, enabled: false },
     ...updateMenuItems(),
     { type: 'separator' },
     { label: '終了', role: 'quit' },
   ]);
+}
+
+function rebuildAppMenu(): void {
+  Menu.setApplicationMenu(
+    buildAppMenu({
+      projects: listProjects(),
+      openSettings: () => {
+        const ctx = windows.focusedContext();
+        if (ctx?.kind !== 'board') return;
+        windows.boardWindow(ctx.projectId)?.webContents.send(IPC.uiOpenSettings);
+      },
+      openCreate: () => void openCreateWindow(),
+      refreshFront: () => {
+        const ctx = windows.focusedContext();
+        if (ctx?.kind === 'board') void refreshProject(ctx.projectId);
+      },
+      openProject: (id) => void openProjectWindow(id),
+    }),
+  );
+  updateFrontProjectMenuItems();
+}
+
+/** 前面がプロジェクトのウィンドウでないとき（作成画面・前面なし）は、対象が無い 2 項目を押せなくする */
+function updateFrontProjectMenuItems(): void {
+  const menu = Menu.getApplicationMenu();
+  const enabled = windows.focusedContext()?.kind === 'board';
+  for (const id of [MENU_ID_PROJECT_SETTINGS, MENU_ID_REFRESH_FRONT]) {
+    const item = menu?.getMenuItemById(id);
+    if (item) item.enabled = enabled;
+  }
+}
+
+/** プロジェクトの作成・改名・削除のあとに、トレイとアプリメニューを組み直す */
+function rebuildMenus(): void {
+  rebuildTrayMenu();
+  rebuildAppMenu();
 }
 
 function createTray(): Tray {
@@ -360,7 +588,7 @@ function setupUpdater(autoUpdate: boolean): void {
     currentVersion: app.getVersion(),
     exePath: app.getPath('exe'),
     autoUpdate,
-    isWindowVisible: () => mainWindow?.isVisible() ?? false,
+    isWindowVisible: () => windows.isAnyShown(),
     onChange: rebuildTrayMenu,
     onAvailable: (release) =>
       notify(
@@ -393,26 +621,25 @@ function setupUpdater(autoUpdate: boolean): void {
   setInterval(() => void u.check(), UPDATE_INTERVAL_MS);
 }
 
-/** IPC の送り元が自アプリのメインウィンドウか */
-function fromMainWindow(event: IpcMainInvokeEvent): boolean {
-  return mainWindow !== null && event.sender === mainWindow.webContents;
+function requireRuntime(projectId: number): ProjectRuntime {
+  const rt = runtimes.get(projectId);
+  if (!rt) throw new Error('project not found');
+  return rt;
 }
 
 function registerIpc(): void {
   ipcMain.handle(IPC.boardGet, (event) => {
-    if (!fromMainWindow(event)) throw new Error('forbidden');
-    return snapshot;
+    return requireRuntime(windows.requireBoardSender(event)).snapshot;
   });
   ipcMain.handle(IPC.boardRefresh, async (event) => {
-    if (!fromMainWindow(event)) throw new Error('forbidden');
-    await refresh();
+    await refreshProject(windows.requireBoardSender(event));
   });
   ipcMain.handle(IPC.notesGetAll, (event) => {
-    if (!fromMainWindow(event)) throw new Error('forbidden');
+    windows.requireBoardSender(event);
     return notes?.getAll() ?? {};
   });
   ipcMain.handle(IPC.notesSet, (event, repo: unknown, issueNumber: unknown, memo: unknown) => {
-    if (!fromMainWindow(event)) throw new Error('forbidden');
+    windows.requireBoardSender(event);
     if (
       typeof repo !== 'string' ||
       !REPO_NAME_RE.test(repo) ||
@@ -427,14 +654,27 @@ function registerIpc(): void {
     notes?.set(repo, issueNumber, memo);
   });
   ipcMain.handle(IPC.linkOpen, async (event, url: unknown) => {
-    if (!fromMainWindow(event)) throw new Error('forbidden');
+    windows.requireKnownSender(event);
     if (typeof url !== 'string' || !isAllowedExternalUrl(url)) throw new Error('https only');
     await shell.openExternal(url);
   });
+  ipcMain.handle(IPC.windowGetContext, (event) => {
+    return windowContextFor(windows.requireKnownSender(event));
+  });
+  ipcMain.handle(IPC.windowTakePendingFocus, (event) => {
+    windows.requireBoardSender(event);
+    return windows.takePendingFocus(event);
+  });
   registerTaskIpc();
+  registerProjectIpc();
 }
 
 const MAX_LINK_INPUT_LENGTH = 500;
+const MAX_REPO_INPUT_LENGTH = 500;
+const MAX_REPO_INPUTS = 50;
+/** 名前の入力の上限（検証前の生の長さ。1〜50 文字の判定は parseProjectName） */
+const MAX_NAME_INPUT_LENGTH = 500;
+const INVALID_PROJECT_NAME = 'プロジェクト名は前後の空白を除いて 1〜50 文字で入力してください';
 
 /** trim 後 1〜200 文字のタイトルを返す。不正なら例外 */
 function requireTitle(v: unknown): string {
@@ -448,92 +688,326 @@ function requireTaskStore(): TaskStore {
   return taskStore;
 }
 
-function currentTask(id: number): TaskRecord | undefined {
+function currentTask(projectId: number, id: number): TaskRecord | undefined {
   return requireTaskStore()
-    .list()
+    .list(projectId)
     .find((t) => t.id === id);
 }
 
 /** 紐付けの入力を検証して保存する。text が null なら外す */
-function linkTask(kind: 'issue' | 'pr', id: unknown, text: unknown): LinkResult {
+function linkTask(projectId: number, kind: 'issue' | 'pr', id: unknown, text: unknown): LinkResult {
   if (!isTaskId(id)) throw new Error('invalid id');
   if (text !== null && (typeof text !== 'string' || text.length > MAX_LINK_INPUT_LENGTH)) {
     throw new Error('invalid link');
   }
   const store = requireTaskStore();
-  const task = currentTask(id);
+  const task = currentTask(projectId, id);
   if (!task) throw new Error('task not found');
   let ref: IssueRef | null = null;
   if (text !== null) {
-    if (!config) throw new Error('config not loaded');
-    const checked = validateLinkInput(text, kind, config.repos);
+    const project = requireProjectStore().get(projectId);
+    if (!project) throw new Error('project not found');
+    const checked = validateLinkInput(text, kind, project.repos);
     if (!checked.ok) return { ok: false, reason: checked.reason };
     ref = checked.ref;
   }
   // Issue の紐付けを外すとき、その Issue のカードが「着手可能」で戻っても通知しない
   if (kind === 'issue' && ref === null) {
-    suppressReadyNotice({ kind: 'unlinkIssue', issue: task.issue });
+    suppressReadyNotice(projectId, { kind: 'unlinkIssue', issue: task.issue });
   }
-  const result = kind === 'issue' ? store.linkIssue(id, ref) : store.linkPr(id, ref);
+  const result =
+    kind === 'issue' ? store.linkIssue(projectId, id, ref) : store.linkPr(projectId, id, ref);
   if (result.ok) {
-    publishBoard();
-    refreshAfterLinkChange();
+    publishProject(projectId);
+    requestRefresh(projectId);
   }
   return result;
 }
 
 function registerTaskIpc(): void {
   ipcMain.handle(IPC.tasksCreate, (event, title: unknown) => {
-    if (!fromMainWindow(event)) throw new Error('forbidden');
-    const id = requireTaskStore().create(requireTitle(title));
+    const projectId = windows.requireBoardSender(event);
+    const id = requireTaskStore().create(projectId, requireTitle(title));
     // 新しいタスクは「着手可能」で作られるが、通知はしない
-    suppressReadyNotice({ kind: 'create', id });
-    publishBoard();
+    suppressReadyNotice(projectId, { kind: 'create', id });
+    publishProject(projectId);
   });
   ipcMain.handle(IPC.tasksRename, (event, id: unknown, title: unknown) => {
-    if (!fromMainWindow(event)) throw new Error('forbidden');
+    const projectId = windows.requireBoardSender(event);
     if (!isTaskId(id)) throw new Error('invalid id');
-    requireTaskStore().rename(id, requireTitle(title));
-    publishBoard();
+    requireTaskStore().rename(projectId, id, requireTitle(title));
+    publishProject(projectId);
   });
   ipcMain.handle(IPC.tasksSetStage, (event, id: unknown, stage: unknown) => {
-    if (!fromMainWindow(event)) throw new Error('forbidden');
+    const projectId = windows.requireBoardSender(event);
     if (!isTaskId(id) || !isStage(stage)) throw new Error('invalid stage');
-    requireTaskStore().setStage(id, stage);
-    suppressReadyNotice({ kind: 'setStage', id, stage });
-    publishBoard();
+    requireTaskStore().setStage(projectId, id, stage);
+    suppressReadyNotice(projectId, { kind: 'setStage', id, stage });
+    publishProject(projectId);
   });
   ipcMain.handle(IPC.tasksLinkIssue, (event, id: unknown, text: unknown) => {
-    if (!fromMainWindow(event)) throw new Error('forbidden');
-    return linkTask('issue', id, text);
+    return linkTask(windows.requireBoardSender(event), 'issue', id, text);
   });
   ipcMain.handle(IPC.tasksLinkPr, (event, id: unknown, text: unknown) => {
-    if (!fromMainWindow(event)) throw new Error('forbidden');
-    return linkTask('pr', id, text);
+    return linkTask(windows.requireBoardSender(event), 'pr', id, text);
   });
   ipcMain.handle(IPC.tasksSetMemo, (event, id: unknown, memo: unknown) => {
-    if (!fromMainWindow(event)) throw new Error('forbidden');
+    const projectId = windows.requireBoardSender(event);
     if (!isTaskId(id) || typeof memo !== 'string' || memo.length > MAX_MEMO_LENGTH) {
       throw new Error('invalid memo');
     }
-    requireTaskStore().setMemo(id, memo);
-    publishBoard();
+    requireTaskStore().setMemo(projectId, id, memo);
+    publishProject(projectId);
   });
   ipcMain.handle(IPC.tasksComplete, (event, id: unknown) => {
-    if (!fromMainWindow(event)) throw new Error('forbidden');
+    const projectId = windows.requireBoardSender(event);
     if (!isTaskId(id)) throw new Error('invalid id');
-    const task = currentTask(id);
+    const task = currentTask(projectId, id);
     if (!task) throw new Error('task not found');
     // 完了で Issue のカードが「着手可能」で戻っても通知しない
-    suppressReadyNotice({ kind: 'complete', issue: task.issue });
-    requireTaskStore().complete(id);
-    publishBoard();
+    suppressReadyNotice(projectId, { kind: 'complete', issue: task.issue });
+    requireTaskStore().complete(projectId, id);
+    publishProject(projectId);
   });
+}
+
+/** config.json の読み込みに失敗している間は、プロジェクトの作成・変更を拒否する理由。無ければ null */
+function configBlockedReason(): string | null {
+  if (configErrorMessage === null) return null;
+  return `config.json の読み込みに失敗しているため、プロジェクトを変更できません: ${configErrorMessage}`;
+}
+
+/** リポジトリが別の（または同じ）プロジェクトに入っている理由。無ければ null */
+function repoTakenReason(repo: string): string | null {
+  const owner = findRepoOwner(listProjects(), repo);
+  return owner ? `${repo} はプロジェクト『${owner.name}』に入っています` : null;
+}
+
+function invalidRepoInputReason(text: string): string {
+  return `${text} は owner/name か https://github.com/owner/name の形式で入力してください`;
+}
+
+function toProjectView(project: ProjectRecord): ProjectView {
+  return { id: project.id, name: project.name, repos: [...project.repos] };
+}
+
+/** 作成画面からのプロジェクト作成。リポジトリを全部確認し、1 つでも失敗したら作らない */
+async function createProject(
+  event: IpcMainInvokeEvent,
+  nameInput: unknown,
+  repoTextsInput: unknown,
+): Promise<ProjectOpResult> {
+  const win = windows.requireCreateSender(event);
+  if (typeof nameInput !== 'string' || nameInput.length > MAX_NAME_INPUT_LENGTH) {
+    throw new Error('invalid name');
+  }
+  if (
+    !Array.isArray(repoTextsInput) ||
+    repoTextsInput.length > MAX_REPO_INPUTS ||
+    !repoTextsInput.every((t) => typeof t === 'string' && t.length <= MAX_REPO_INPUT_LENGTH)
+  ) {
+    throw new Error('invalid repos');
+  }
+  const blocked = configBlockedReason();
+  if (blocked) return { ok: false, reason: blocked };
+  const name = parseProjectName(nameInput);
+  if (name === null) return { ok: false, reason: INVALID_PROJECT_NAME };
+
+  // 空の行は無視する。失敗理由は全部まとめて返すので、形式・DB（他プロジェクトに入っていないか）で
+  // 失敗しても、形式が正しい入力は gh でも確認する（同じリポジトリは大文字小文字を区別せず 1 回だけ）
+  const texts: string[] = repoTextsInput
+    .filter((t): t is string => typeof t === 'string')
+    .map((t) => t.trim())
+    .filter((t) => t !== '');
+  const reasons: string[] = [];
+  const parsed: string[] = [];
+  for (const text of texts) {
+    const repo = parseRepoInput(text);
+    if (repo === null) {
+      reasons.push(invalidRepoInputReason(text));
+      continue;
+    }
+    parsed.push(repo);
+    const taken = repoTakenReason(repo);
+    if (taken) reasons.push(taken);
+  }
+
+  const checks = await Promise.all(dedupeRepos(parsed).map((repo) => checkRepoExists(repo)));
+  const found: string[] = [];
+  for (const c of checks) {
+    if (c.ok) found.push(c.nameWithOwner);
+    else reasons.push(c.reason);
+  }
+  if (reasons.length > 0) return { ok: false, reason: [...new Set(reasons)].join('\n') };
+
+  // gh の await の間に、このウィンドウが閉じた・別の作成で付け替わった・設定エラーになった場合は作らない
+  if (win.isDestroyed() || windows.createWindow() !== win) {
+    return { ok: false, reason: 'このウィンドウではプロジェクトを作成できません' };
+  }
+  const blockedAfter = configBlockedReason();
+  if (blockedAfter) return { ok: false, reason: blockedAfter };
+
+  const unique = dedupeRepos(found);
+  const created = requireProjectStore().create(name, unique);
+  if (!created.ok) return created;
+
+  // 作成時に入れたリポジトリも、追加と同じく次の取得まで「着手可能」を通知しない
+  runtimes.set(created.id, newRuntime(unique));
+  windows.attachCreateToProject(win, created.id, name);
+  saveLastOpened(created.id);
+  win.webContents.send(
+    IPC.windowContext,
+    windowContextFor({ kind: 'board', projectId: created.id }),
+  );
+  rebuildMenus();
+  publishProject(created.id);
+  requestRefresh(created.id);
+  return { ok: true };
+}
+
+async function addRepo(projectId: number, textInput: unknown): Promise<ProjectOpResult> {
+  if (typeof textInput !== 'string' || textInput.length > MAX_REPO_INPUT_LENGTH) {
+    throw new Error('invalid repo');
+  }
+  const blocked = configBlockedReason();
+  if (blocked) return { ok: false, reason: blocked };
+  const text = textInput.trim();
+  const repo = parseRepoInput(text);
+  if (repo === null) return { ok: false, reason: invalidRepoInputReason(text) };
+  // DB を先に見て、無駄な gh 呼び出しを避ける
+  const taken = repoTakenReason(repo);
+  if (taken) return { ok: false, reason: taken };
+  const check = await checkRepoExists(repo);
+  if (!check.ok) return { ok: false, reason: check.reason };
+  // gh の await の間に他から入った場合は、ProjectStore のトランザクション内の再確認で拒否される
+  const result = requireProjectStore().addRepo(projectId, check.nameWithOwner);
+  if (!result.ok) return result;
+  runtimes.get(projectId)?.suppressRepos.add(check.nameWithOwner);
+  publishProject(projectId);
+  requestRefresh(projectId);
+  return { ok: true };
+}
+
+/** 確認ダイアログを出し、削除なら未完了タスクの無いプロジェクトをアーカイブする */
+async function deleteProject(event: IpcMainInvokeEvent): Promise<ProjectDeleteResult> {
+  const projectId = windows.requireBoardSender(event);
+  const blocked = configBlockedReason();
+  if (blocked) return { ok: false, reason: blocked };
+  const store = requireProjectStore();
+  const project = store.get(projectId);
+  if (!project) return { ok: false, reason: 'プロジェクトが見つかりません' };
+  const counts = store.countTasks(projectId);
+  if (counts.open > 0) return { ok: false, reason: projectDeleteBlockedReason(counts.open) };
+
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (!win) throw new Error('forbidden');
+  const text = projectDeleteConfirmText(project.name, counts.done);
+  const answer = await dialog.showMessageBox(win, {
+    type: 'warning',
+    message: text.message,
+    detail: text.detail,
+    buttons: ['削除', 'キャンセル'],
+    defaultId: 1,
+    cancelId: 1,
+  });
+  if (answer.response !== 0) return { ok: false, cancelled: true };
+
+  // ダイアログ表示中に状況が変わっていれば archive が拒否する
+  const result = store.archive(projectId);
+  if (!result.ok) return result;
+  runtimes.delete(projectId);
+  rebuildMenus();
+  updateTrayTitle();
+  // 応答を返す前に送り元を破棄すると invoke の応答が失われるので、返した後に破棄する。
+  // 最後の 1 件でも作成画面は自動では開かない（design.md U25）
+  setImmediate(() => windows.destroyProjectWindow(projectId));
+  return { ok: true };
+}
+
+function registerProjectIpc(): void {
+  ipcMain.handle(IPC.projectsGetSelf, (event) => {
+    const project = requireProjectStore().get(windows.requireBoardSender(event));
+    if (!project) throw new Error('project not found');
+    return toProjectView(project);
+  });
+  ipcMain.handle(IPC.projectsCreate, (event, name: unknown, repoTexts: unknown) => {
+    return createProject(event, name, repoTexts);
+  });
+  ipcMain.handle(IPC.projectsRename, (event, nameInput: unknown) => {
+    const projectId = windows.requireBoardSender(event);
+    if (typeof nameInput !== 'string' || nameInput.length > MAX_NAME_INPUT_LENGTH) {
+      throw new Error('invalid name');
+    }
+    const blocked = configBlockedReason();
+    if (blocked) return { ok: false, reason: blocked };
+    const name = parseProjectName(nameInput);
+    if (name === null) return { ok: false, reason: INVALID_PROJECT_NAME };
+    const result = requireProjectStore().rename(projectId, name);
+    if (!result.ok) return result;
+    // ウィンドウのタイトルと renderer の見出しを新しい名前に揃える
+    windows.setProjectTitle(projectId, name);
+    windows
+      .boardWindow(projectId)
+      ?.webContents.send(IPC.windowContext, windowContextFor({ kind: 'board', projectId }));
+    rebuildMenus();
+    return { ok: true };
+  });
+  ipcMain.handle(IPC.projectsAddRepo, (event, text: unknown) => {
+    return addRepo(windows.requireBoardSender(event), text);
+  });
+  ipcMain.handle(IPC.projectsRemoveRepo, (event, repo: unknown) => {
+    const projectId = windows.requireBoardSender(event);
+    if (typeof repo !== 'string' || !REPO_NAME_RE.test(repo)) throw new Error('invalid repo');
+    const blocked = configBlockedReason();
+    if (blocked) return { ok: false, reason: blocked };
+    const result = requireProjectStore().removeRepo(projectId, repo);
+    if (!result.ok) return result;
+    // 外したリポジトリは通知抑止の対象からも外す
+    const rt = runtimes.get(projectId);
+    if (rt) rt.suppressRepos = remainingSuppressedRepos(rt.suppressRepos, [repo], [repo]);
+    // 外したリポジトリのカードは、次の取得を待たずにボードから消す
+    publishProject(projectId);
+    requestRefresh(projectId);
+    return { ok: true };
+  });
+  ipcMain.handle(IPC.projectsDelete, (event) => deleteProject(event));
 }
 
 function startPolling(intervalSec: number): void {
   if (pollTimer) clearInterval(pollTimer);
-  pollTimer = setInterval(() => void refresh(), intervalSec * 1000);
+  pollTimer = setInterval(() => void refreshAll(), intervalSec * 1000);
+}
+
+/** 起動時のウィンドウを開く（通常の起動・自動更新後・設定エラー時のすべて） */
+async function openStartupWindows(background: boolean): Promise<void> {
+  const plan = pickStartupWindows({
+    projectIds: listProjects().map((p) => p.id),
+    openProjectIds: parseOpenProjectIds(appState?.get(APP_STATE_KEYS.openProjectIds) ?? null),
+    lastOpenedProjectId: parseStoredProjectId(
+      appState?.get(APP_STATE_KEYS.lastOpenedProjectId) ?? null,
+    ),
+  });
+  if (plan.kind === 'create') {
+    await openCreateWindow({ background });
+    return;
+  }
+  for (const id of plan.ids) await openProjectWindow(id, { background });
+}
+
+function registerShortcut(shortcut: string): void {
+  try {
+    if (!globalShortcut.register(shortcut, showLastOpened)) {
+      persistentErrors.push({
+        repo: null,
+        message: `グローバルショートカット ${shortcut} を登録できませんでした（他のアプリが使用中の可能性）。`,
+      });
+    }
+  } catch {
+    persistentErrors.push({
+      repo: null,
+      message: `shortcut の値 ${shortcut} を解釈できません（例: CommandOrControl+Shift+T）。`,
+    });
+  }
 }
 
 app.on('before-quit', () => {
@@ -548,6 +1022,9 @@ app.on('will-quit', () => {
 
 // 全ウィンドウを閉じても常駐し続ける
 app.on('window-all-closed', () => undefined);
+
+app.on('browser-window-focus', updateFrontProjectMenuItems);
+app.on('browser-window-blur', updateFrontProjectMenuItems);
 
 app.on('web-contents-created', (_e, contents) => {
   contents.on('will-attach-webview', (event) => event.preventDefault());
@@ -577,61 +1054,62 @@ void waitForPreviousInstance().then(() => {
     app.quit();
     return;
   }
-  app.on('second-instance', showWindow);
-  // 起動中に Finder / Launchpad から再度開かれたとき
-  app.on('activate', showWindow);
+  app.on('second-instance', () => {
+    if (projectStore) showLastOpened();
+  });
+  // 起動中に Finder / Launchpad / Dock から再度開かれたとき
+  app.on('activate', () => {
+    if (projectStore) showLastOpened();
+  });
 
   void app.whenReady().then(() => {
-    if (process.platform === 'darwin') app.dock?.hide();
     session.defaultSession.setPermissionRequestHandler((_wc, _perm, callback) => callback(false));
 
+    // 起動順序: DB → config → config.repos の取り込み → ショートカット → ウィンドウ → 取得開始
     const userData = app.getPath('userData');
     db = openDatabase(userData);
     notes = openNotesStore(db);
     taskStore = openTaskStore(db);
-    registerIpc();
-    tray = createTray();
-    mainWindow = createWindow();
+    projectStore = openProjectStore(db);
+    appState = openAppStateStore(db);
 
     const loaded = loadConfig(userData, isDev ? app.getAppPath() : null);
-    if (!loaded.ok) {
-      statusError = { repo: null, message: loaded.message };
-      publishBoard(false);
-      showWindow();
-      return;
+    if (loaded.ok) {
+      config = loaded.config;
+      projectStore.importConfigRepos(config.repos);
+    } else {
+      configErrorMessage = loaded.message;
+      globalError = { repo: null, message: loaded.message };
     }
-    config = loaded.config;
+    for (const p of projectStore.list()) runtimes.set(p.id, newRuntime());
 
-    try {
-      if (!globalShortcut.register(config.shortcut, showWindow)) {
-        persistentErrors.push({
-          repo: null,
-          message: `グローバルショートカット ${config.shortcut} を登録できませんでした（他のアプリが使用中の可能性）。`,
-        });
-      }
-    } catch {
-      persistentErrors.push({
-        repo: null,
-        message: `shortcut の値 ${config.shortcut} を解釈できません（例: CommandOrControl+Shift+T）。`,
-      });
-    }
-
-    void refresh();
-    startPolling(config.pollIntervalSec);
-    setupUpdater(config.autoUpdate);
+    registerIpc();
+    tray = createTray();
+    rebuildAppMenu();
+    // ショートカットは今までどおり設定エラー時は登録しない
+    if (config) registerShortcut(config.shortcut);
+    // 設定エラーは取得しないので、エラー欄だけを出した状態で読み込み中を終える
+    if (!config) for (const id of runtimes.keys()) publishProject(id, false);
+    updateTrayTitle();
 
     const updatedTo = process.argv
       .find((a) => a.startsWith(UPDATED_ARG))
       ?.slice(UPDATED_ARG.length);
+    // 自動更新後の再起動では、作業中のアプリのフォーカスを奪わないよう背面に開く（design.md U19）
+    void openStartupWindows(updatedTo !== undefined);
+
+    if (config) {
+      void refreshAll();
+      startPolling(config.pollIntervalSec);
+      setupUpdater(config.autoUpdate);
+    }
+
     if (updatedTo) {
-      // 自動更新後の再起動では、作業の邪魔をしないようウィンドウを出さない
       notify(
         `naniyaru を v${app.getVersion()} に更新しました`,
         'クリックでウィンドウを開きます。',
-        showWindow,
+        showLastOpened,
       );
-    } else {
-      showWindow();
     }
   });
 });

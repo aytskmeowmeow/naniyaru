@@ -61,6 +61,8 @@ export interface FetchResult {
   linkedPrs: Map<IssueKey, LinkedPrView>;
   /** 個別取得の上限を超えて取得しなかった件数 */
   lookupOverflow: number;
+  /** Issue 一覧の取得と解釈に成功したリポジトリ（fatal の回は空）。通知抑止の解除に使う */
+  issueRepos: string[];
 }
 
 interface RepoFetch {
@@ -280,6 +282,7 @@ export async function fetchAll(
       linkedIssues: new Map(),
       linkedPrs: new Map(),
       lookupOverflow: 0,
+      issueRepos: [],
     };
   }
 
@@ -330,5 +333,6 @@ export async function fetchAll(
     linkedIssues,
     linkedPrs,
     lookupOverflow: plan.overflow,
+    issueRepos: [...fetchedRepos],
   };
 }

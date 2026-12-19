@@ -1,6 +1,15 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import { IPC, type NaniyaruApi } from '../shared/ipc';
-import type { BoardSnapshot, IssueKey, LinkResult, Stage } from '../shared/types';
+import type {
+  BoardSnapshot,
+  IssueKey,
+  LinkResult,
+  ProjectDeleteResult,
+  ProjectOpResult,
+  ProjectView,
+  Stage,
+  WindowContext,
+} from '../shared/types';
 
 const api: NaniyaruApi = {
   getBoard(): Promise<BoardSnapshot> {
@@ -48,6 +57,40 @@ const api: NaniyaruApi = {
   },
   completeTask(id: number): Promise<void> {
     return ipcRenderer.invoke(IPC.tasksComplete, id);
+  },
+  getWindowContext(): Promise<WindowContext> {
+    return ipcRenderer.invoke(IPC.windowGetContext);
+  },
+  onWindowContext(listener: (context: WindowContext) => void): () => void {
+    const handler = (_e: IpcRendererEvent, context: WindowContext): void => listener(context);
+    ipcRenderer.on(IPC.windowContext, handler);
+    return () => ipcRenderer.removeListener(IPC.windowContext, handler);
+  },
+  takePendingFocus(): Promise<IssueKey | null> {
+    return ipcRenderer.invoke(IPC.windowTakePendingFocus);
+  },
+  onOpenSettings(listener: () => void): () => void {
+    const handler = (): void => listener();
+    ipcRenderer.on(IPC.uiOpenSettings, handler);
+    return () => ipcRenderer.removeListener(IPC.uiOpenSettings, handler);
+  },
+  getProject(): Promise<ProjectView> {
+    return ipcRenderer.invoke(IPC.projectsGetSelf);
+  },
+  createProject(name: string, repoTexts: string[]): Promise<ProjectOpResult> {
+    return ipcRenderer.invoke(IPC.projectsCreate, name, repoTexts);
+  },
+  renameProject(name: string): Promise<ProjectOpResult> {
+    return ipcRenderer.invoke(IPC.projectsRename, name);
+  },
+  addProjectRepo(text: string): Promise<ProjectOpResult> {
+    return ipcRenderer.invoke(IPC.projectsAddRepo, text);
+  },
+  removeProjectRepo(repo: string): Promise<ProjectOpResult> {
+    return ipcRenderer.invoke(IPC.projectsRemoveRepo, repo);
+  },
+  deleteProject(): Promise<ProjectDeleteResult> {
+    return ipcRenderer.invoke(IPC.projectsDelete);
   },
 };
 

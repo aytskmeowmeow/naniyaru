@@ -2,13 +2,17 @@ import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'rea
 import type { BlockerView, BoardSnapshot, Card, IssueKey } from '../../shared/types';
 import { STAGE_LABEL, STAGES } from '../../shared/types';
 import { CardView } from './CardView';
+import { ProjectSettings } from './ProjectSettings';
 import type { TaskActions } from './TaskSection';
 
 const EMPTY: BoardSnapshot = { cards: [], errors: [], fetchedAt: null, loading: true };
 const HIGHLIGHT_MS = 2000;
 
-export function App(): JSX.Element {
+export function App({ projectName }: { projectName: string }): JSX.Element {
   const [board, setBoard] = useState<BoardSnapshot>(EMPTY);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  // 新しく開いたウィンドウで、最初のボードを受け取った後にジャンプするカード
+  const pendingFocus = useRef<IssueKey | null>(null);
   const [notes, setNotes] = useState<Record<IssueKey, string>>({});
   const [highlight, setHighlight] = useState<IssueKey | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -17,10 +21,15 @@ export function App(): JSX.Element {
   const cardEls = useRef(new Map<IssueKey, HTMLElement>());
 
   useEffect(() => {
-    void window.naniyaru.getBoard().then(setBoard);
+    void window.naniyaru.getBoard().then(async (b) => {
+      pendingFocus.current = await window.naniyaru.takePendingFocus();
+      setBoard(b);
+    });
     void window.naniyaru.getNotes().then(setNotes);
     return window.naniyaru.onBoardUpdated(setBoard);
   }, []);
+
+  useEffect(() => window.naniyaru.onOpenSettings(() => setSettingsOpen(true)), []);
 
   const jumpTo = useCallback((key: IssueKey): boolean => {
     const el = cardEls.current.get(key);
@@ -31,6 +40,13 @@ export function App(): JSX.Element {
   }, []);
 
   useEffect(() => window.naniyaru.onFocusCard((key) => void jumpTo(key)), [jumpTo]);
+
+  // 保留中のジャンプ先は、カードが描画された回で試す。読み込みが終わっても無ければ諦める
+  useEffect(() => {
+    const key = pendingFocus.current;
+    if (key === null) return;
+    if (jumpTo(key) || !board.loading) pendingFocus.current = null;
+  }, [board, jumpTo]);
 
   useEffect(() => {
     if (!highlight) return;
@@ -50,7 +66,7 @@ export function App(): JSX.Element {
       setToast(
         target.place === 'closed'
           ? `${target.key} は完了済みです`
-          : `${target.key} はボード外です（config.json の repos に無いリポジトリ）`,
+          : `${target.key} はこのプロジェクトのボードにありません`,
       );
     },
     [jumpTo],
@@ -100,7 +116,7 @@ export function App(): JSX.Element {
   return (
     <div className="app">
       <header className="topbar">
-        <h1>naniyaru</h1>
+        <h1>{projectName}</h1>
         <span className="muted">最終更新 {fetchedAt}</span>
         {creating ? (
           <input
@@ -136,7 +152,12 @@ export function App(): JSX.Element {
         >
           {board.loading ? '更新中…' : '今すぐ更新'}
         </button>
+        <button type="button" className="refresh" onClick={() => setSettingsOpen((v) => !v)}>
+          プロジェクト設定
+        </button>
       </header>
+
+      {settingsOpen && <ProjectSettings onClose={() => setSettingsOpen(false)} />}
 
       {board.errors.length > 0 && (
         <div className="errors" role="alert">
