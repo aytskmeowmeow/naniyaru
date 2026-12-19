@@ -97,6 +97,28 @@ export function splitLinks(text: string): TextSegment[] {
   return segments;
 }
 
+const GITHUB_URL_PREFIX = 'https://github.com/';
+
+/**
+ * プロジェクトのリポジトリ入力を "owner/name" にそろえる。
+ * `https://github.com/owner/name`（末尾の `/`・`.git`・`/issues` などのサブパス・`?` / `#` 以降は除く）と
+ * `owner/name`（末尾の `/`・`.git` は除く）を受け付ける。形式が合わなければ null。
+ */
+export function parseRepoInput(text: string): string | null {
+  const trimmed = text.trim();
+  let candidate: string;
+  if (trimmed.startsWith(GITHUB_URL_PREFIX)) {
+    const rest = trimmed.slice(GITHUB_URL_PREFIX.length).split(/[?#]/)[0] ?? '';
+    const [owner, name] = rest.split('/');
+    if (owner === undefined || name === undefined) return null;
+    candidate = `${owner}/${name}`;
+  } else {
+    candidate = trimmed.replace(/\/+$/, '');
+  }
+  candidate = candidate.replace(/\.git$/, '');
+  return REPO_NAME_RE.test(candidate) ? candidate : null;
+}
+
 /** https のみ許可。URL として正しく、プロトコルが https: のものだけ true */
 export function isAllowedExternalUrl(url: string): boolean {
   try {

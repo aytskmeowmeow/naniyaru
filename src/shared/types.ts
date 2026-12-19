@@ -59,8 +59,12 @@ export const STAGE_LABEL: Record<Stage, string> = {
   mergeWait: 'マージ待ち',
 };
 
-/** ブロッカーの現在位置。ボード上ならそのステージ、ボード外なら closed / external */
-export type BlockerPlace = Stage | 'closed' | 'external' | 'unknown';
+/**
+ * ブロッカーの現在位置。ボード上ならそのステージ、ボード外なら closed / external / offBoard。
+ * 'external' は取得結果に無い open の Issue（open 100 件の上限で漏れたものを含む）、
+ * 'offBoard' はそのうちプロジェクトのリポジトリに無いもの（markOffBoardBlockers が付け替える）
+ */
+export type BlockerPlace = Stage | 'closed' | 'external' | 'offBoard' | 'unknown';
 
 export interface BlockerView {
   key: IssueKey;
@@ -159,3 +163,24 @@ export interface BoardSnapshot {
   fetchedAt: string | null;
   loading: boolean;
 }
+
+/**
+ * ウィンドウの文脈。board はそのプロジェクトのボード、create はプロジェクトの作成画面。
+ * create の errors は全体のエラー（config.json の読み込みエラー・ショートカットの登録失敗など。design.md U21）
+ */
+export type WindowContext =
+  { kind: 'board'; projectId: number; name: string } | { kind: 'create'; errors: RepoError[] };
+
+/** プロジェクト設定パネルに出すプロジェクトの情報 */
+export interface ProjectView {
+  id: number;
+  name: string;
+  /** 追加順 */
+  repos: string[];
+}
+
+/** プロジェクト操作の結果。失敗時は画面に出す理由を持つ */
+export type ProjectOpResult = { ok: true } | { ok: false; reason: string };
+
+/** プロジェクト削除の結果。確認ダイアログでキャンセルしたら cancelled（画面には何も出さない） */
+export type ProjectDeleteResult = ProjectOpResult | { ok: false; cancelled: true };

@@ -1,4 +1,13 @@
-import type { BoardSnapshot, IssueKey, LinkResult, Stage } from './types';
+import type {
+  BoardSnapshot,
+  IssueKey,
+  LinkResult,
+  ProjectDeleteResult,
+  ProjectOpResult,
+  ProjectView,
+  Stage,
+  WindowContext,
+} from './types';
 
 export const IPC = {
   boardGet: 'board:get',
@@ -15,6 +24,16 @@ export const IPC = {
   tasksLinkPr: 'tasks:linkPr',
   tasksSetMemo: 'tasks:setMemo',
   tasksComplete: 'tasks:complete',
+  windowGetContext: 'window:getContext',
+  windowContext: 'window:context',
+  windowTakePendingFocus: 'window:takePendingFocus',
+  uiOpenSettings: 'ui:openSettings',
+  projectsGetSelf: 'projects:getSelf',
+  projectsCreate: 'projects:create',
+  projectsRename: 'projects:rename',
+  projectsAddRepo: 'projects:addRepo',
+  projectsRemoveRepo: 'projects:removeRepo',
+  projectsDelete: 'projects:delete',
 } as const;
 
 /** preload が window.naniyaru として公開する API */
@@ -36,4 +55,22 @@ export interface NaniyaruApi {
   linkTaskPr(id: number, text: string | null): Promise<LinkResult>;
   setTaskMemo(id: number, memo: string): Promise<void>;
   completeTask(id: number): Promise<void>;
+  /** このウィンドウの文脈（作成画面かボードか） */
+  getWindowContext(): Promise<WindowContext>;
+  /** 文脈が変わった（作成画面からボードへの付け替え・改名・全体エラーの変化） */
+  onWindowContext(listener: (context: WindowContext) => void): () => void;
+  /** 新しく開いたウィンドウの「保留中のジャンプ先」を取り出す。最初のボードを受け取った後に呼ぶ */
+  takePendingFocus(): Promise<IssueKey | null>;
+  /** アプリメニューの「プロジェクト設定…」から設定パネルを開く要求 */
+  onOpenSettings(listener: () => void): () => void;
+  /** このウィンドウのプロジェクト */
+  getProject(): Promise<ProjectView>;
+  /** 作成画面のウィンドウから。成功したら同じウィンドウがボードに切り替わる（window:context） */
+  createProject(name: string, repoTexts: string[]): Promise<ProjectOpResult>;
+  renameProject(name: string): Promise<ProjectOpResult>;
+  /** owner/name または https://github.com/owner/name */
+  addProjectRepo(text: string): Promise<ProjectOpResult>;
+  removeProjectRepo(repo: string): Promise<ProjectOpResult>;
+  /** main が確認ダイアログを出す。成功したらこのウィンドウは閉じる */
+  deleteProject(): Promise<ProjectDeleteResult>;
 }

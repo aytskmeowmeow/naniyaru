@@ -11,7 +11,9 @@ function placeLabel(place: BlockerPlace): string {
     case 'closed':
       return '完了';
     case 'external':
-      return 'ボード外 (open)';
+      return 'open';
+    case 'offBoard':
+      return 'ボード外';
     case 'unknown':
       return '状態不明';
     default:
@@ -70,6 +72,9 @@ export function CardView(props: CardViewProps): JSX.Element {
 
       {card.inCycle && (
         <div className="warn">⚠ 循環依存があります。blocked by の関係を見直してください。</div>
+      )}
+      {card.openBlockers.some((b) => b.place === 'offBoard') && (
+        <div className="warn">⚠ ボード外のブロッカーがあります。</div>
       )}
       {card.depSource === 'body' && (
         <div className="note">依存関係は本文の「Blocked by」行から取得</div>

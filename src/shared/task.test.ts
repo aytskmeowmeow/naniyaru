@@ -150,10 +150,20 @@ describe('validateLinkInput', () => {
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.reason).toContain('形式');
   });
+  it('大文字小文字が違っても受け、プロジェクト側の表記に揃える', () => {
+    expect(validateLinkInput('ME/API#4', 'issue', repos)).toEqual({
+      ok: true,
+      ref: ref(4, 'me/api'),
+    });
+    expect(validateLinkInput('https://github.com/Me/App/pull/2', 'pr', ['me/App'])).toEqual({
+      ok: true,
+      ref: ref(2, 'me/App'),
+    });
+  });
   it('repos に無いリポジトリはエラー', () => {
     const r = validateLinkInput('other/app#1', 'issue', repos);
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.reason).toContain('repos');
+    if (!r.ok) expect(r.reason).toContain('リポジトリにありません');
   });
 });
 
