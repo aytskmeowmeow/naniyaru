@@ -6,6 +6,7 @@ dist/
 
 # ローカル設定・ローカルDB（コミットしない）
 config.json
+.claude/
 *.db
 *.db-journal
 *.db-wal
