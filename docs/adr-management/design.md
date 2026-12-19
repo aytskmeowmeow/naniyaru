@@ -33,7 +33,7 @@
 
 ## 範囲外
 
-- 足りないテストを書くこと（D3。後続 issue）
+- 足りないテストを書くこと（D3。後続 issue #21）
 - ADR の自動チェック（索引とファイルの一致、ID の重複など）の lint 化（kin-niku-log と同じ）
 - 共通 skill（`~/skills` の design-impl-docs など）の変更
 
