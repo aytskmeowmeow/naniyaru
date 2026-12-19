@@ -11,6 +11,7 @@ import {
 } from './taskOps';
 import type { RepoError } from './types';
 
+// ADR-0029
 describe('shouldShowTrayAlert', () => {
   it('初回取得前 + エラー（カード 0 件）: true', () => {
     expect(shouldShowTrayAlert(1, [])).toBe(true);
@@ -29,6 +30,7 @@ describe('shouldShowTrayAlert', () => {
   });
 });
 
+// ADR-0008
 describe('selectBoardComputed', () => {
   const records = [
     { id: 1, issue: null, pr: null },
@@ -73,6 +75,7 @@ describe('isTaskId', () => {
   });
 });
 
+// ADR-0011
 describe('parseTitle', () => {
   it('trim して返す', () => {
     expect(parseTitle('  やること  ')).toBe('やること');
@@ -92,6 +95,7 @@ describe('parseTitle', () => {
   });
 });
 
+// ADR-0007, ADR-0008
 describe('buildBoardErrors', () => {
   const fetchError: RepoError = { repo: 'me/app', message: '取得に失敗' };
   const fatal: RepoError = { repo: null, message: 'gh が未認証です' };
@@ -135,6 +139,7 @@ describe('buildBoardErrors', () => {
   });
 });
 
+// ADR-0024
 describe('readyKeysToSuppress', () => {
   it('作成: タスクの key', () => {
     expect(readyKeysToSuppress({ kind: 'create', id: 4 })).toEqual(['task:4']);

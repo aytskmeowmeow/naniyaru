@@ -47,6 +47,7 @@ function byNumber(cards: Card[], n: number): Card {
 
 const base = { inProgressLabel: 'in progress', prs: [] };
 
+// ADR-0006
 describe('computeCards: ステージ判定', () => {
   it('ブロッカー・担当者・ラベルなしは着手可能', () => {
     const cards = computeCards({ ...base, issues: [issue(1)] });
@@ -126,6 +127,7 @@ describe('computeCards: ステージ判定', () => {
 });
 
 describe('computeCards: 別リポジトリ', () => {
+  // ADR-0030
   it('ボード外の別リポジトリのブロッカーは external として表示', () => {
     const cards = computeCards({
       ...base,

@@ -45,6 +45,7 @@ function card(key: string, repo: string | null, stage: Stage, kind: Card['kind']
   };
 }
 
+// ADR-0016
 describe('parseProjectName', () => {
   it('前後の空白を除いて返す', () => {
     expect(parseProjectName('  Alpha  ')).toBe('Alpha');
@@ -81,6 +82,7 @@ describe('dedupeRepos', () => {
   });
 });
 
+// ADR-0014
 describe('planConfigImport', () => {
   it('取り込み済みなら skip', () => {
     expect(planConfigImport({ projectCount: 0, imported: true, configRepos: ['a/b'] })).toBe(
@@ -105,6 +107,7 @@ describe('planConfigImport', () => {
   });
 });
 
+// ADR-0026
 describe('parseOpenProjectIds', () => {
   it('JSON 配列の正の整数を返す', () => {
     expect(parseOpenProjectIds('[3,1,2]')).toEqual([3, 1, 2]);
@@ -122,10 +125,12 @@ describe('parseOpenProjectIds', () => {
 });
 
 describe('拒否理由の文言', () => {
+  // ADR-0019
   it('repoRemovalBlockedReason は件数を含む', () => {
     expect(repoRemovalBlockedReason(2)).toContain('2 件');
   });
 
+  // ADR-0020
   it('projectDeleteBlockedReason は件数を含む', () => {
     expect(projectDeleteBlockedReason(3)).toContain('3 件');
   });
@@ -147,6 +152,7 @@ describe('parseStoredProjectId', () => {
   });
 });
 
+// ADR-0026
 describe('resolveLastOpenedProject', () => {
   it('今あるプロジェクトならそれ', () => {
     expect(resolveLastOpenedProject([1, 2, 3], 2)).toBe(2);
@@ -162,7 +168,9 @@ describe('resolveLastOpenedProject', () => {
   });
 });
 
+// ADR-0026
 describe('pickStartupWindows', () => {
+  // ADR-0021
   it('プロジェクト 0 件なら作成画面', () => {
     expect(
       pickStartupWindows({ projectIds: [], openProjectIds: [1], lastOpenedProjectId: 1 }),
@@ -192,6 +200,7 @@ describe('pickStartupWindows', () => {
   });
 });
 
+// ADR-0020
 describe('projectDeleteConfirmText', () => {
   it('プロジェクト名と完了済みタスクの件数を含む', () => {
     const t = projectDeleteConfirmText('Alpha', 4);
@@ -218,6 +227,7 @@ describe('filterByRepos', () => {
   });
 });
 
+// ADR-0017
 describe('findRepoOwner', () => {
   const projects = [
     { id: 1, name: 'A', repos: ['Me/App'] },
@@ -234,6 +244,7 @@ describe('findRepoOwner', () => {
   });
 });
 
+// ADR-0024
 describe('excludeSuppressedRepos', () => {
   it('抑止中のリポジトリのカードだけを除く（大文字小文字を区別しない）', () => {
     const cards = [
@@ -266,6 +277,7 @@ describe('excludeSuppressedRepos', () => {
   });
 });
 
+// ADR-0024
 describe('remainingSuppressedRepos', () => {
   it('その回に渡し、Issue 一覧の取得に成功したリポジトリだけを外す', () => {
     const out = remainingSuppressedRepos(new Set(['me/a', 'me/b']), ['me/a', 'me/b'], ['me/a']);
@@ -283,6 +295,7 @@ describe('remainingSuppressedRepos', () => {
   });
 });
 
+// ADR-0023
 describe('sumReady', () => {
   it('全プロジェクトの着手可能を合計する', () => {
     expect(
@@ -298,6 +311,7 @@ describe('sumReady', () => {
   });
 });
 
+// ADR-0029
 describe('shouldShowProjectsTrayAlert', () => {
   const issueCard = card('me/app#1', 'me/app', 'ready');
   const taskCard = card('task:1', null, 'ready', 'task');
@@ -330,7 +344,7 @@ describe('shouldShowProjectsTrayAlert', () => {
     expect(shouldShowProjectsTrayAlert([{ errorCount: 0, cards: [] }], 2)).toBe(false);
   });
 
-  it('プロジェクト 0 件で全体のエラーがあれば真、無ければ偽（U20）', () => {
+  it('プロジェクト 0 件で全体のエラーがあれば真、無ければ偽（ADR-0029）', () => {
     expect(shouldShowProjectsTrayAlert([], 1)).toBe(true);
     expect(shouldShowProjectsTrayAlert([], 0)).toBe(false);
   });
@@ -344,6 +358,7 @@ function blockerOf(repo: string, number: number, place: BlockerView['place']): B
   return { key: `${repo}#${number}`, repo, number, title: null, place };
 }
 
+// ADR-0030
 describe('markOffBoardBlockers', () => {
   const base = card('me/app#1', 'me/app', 'waiting');
 
@@ -388,6 +403,7 @@ describe('markOffBoardBlockers', () => {
   });
 });
 
+// ADR-0030
 describe('countOffBoardBlockerCards', () => {
   const base = card('me/app#1', 'me/app', 'waiting');
 
@@ -406,6 +422,7 @@ describe('countOffBoardBlockerCards', () => {
   });
 });
 
+// ADR-0030
 describe('buildProjectErrors', () => {
   const input = { statusError: null, fetchErrors: [], conflictCount: 0, lookupOverflow: 0 };
   const offCard = withBlockers(card('me/app#1', 'me/app', 'waiting'), [
@@ -434,6 +451,7 @@ describe('buildProjectErrors', () => {
   });
 });
 
+// ADR-0029, ADR-0030
 describe('shouldShowProjectsTrayAlert（ボード外のブロッカー）', () => {
   it('GitHub のカードがあっても、ボード外のブロッカーのカードがあれば真', () => {
     const off = withBlockers(card('me/app#1', 'me/app', 'waiting'), [

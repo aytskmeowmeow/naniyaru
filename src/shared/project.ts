@@ -187,9 +187,9 @@ export function sumReady(snapshots: readonly { cards: readonly Pick<Card, 'stage
 
 /**
  * メニューバーを「着手 !」にするか。
- * プロジェクトが 0 件なら、全体のエラー（globalErrorCount）があるときだけ（design.md U20）。
+ * プロジェクトが 0 件なら、全体のエラー（globalErrorCount）があるときだけ（ADR-0029）。
  * 1 件以上なら globalErrorCount は見ず、どれかのプロジェクトで shouldShowTrayAlert が真、
- * またはボード外のブロッカーのあるカードがあるとき（design.md U14）
+ * またはボード外のブロッカーのあるカードがあるとき（ADR-0029）
  */
 export function shouldShowProjectsTrayAlert(
   projects: readonly {

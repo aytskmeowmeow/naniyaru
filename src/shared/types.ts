@@ -166,7 +166,7 @@ export interface BoardSnapshot {
 
 /**
  * ウィンドウの文脈。board はそのプロジェクトのボード、create はプロジェクトの作成画面。
- * create の errors は全体のエラー（config.json の読み込みエラー・ショートカットの登録失敗など。design.md U21）
+ * create の errors は全体のエラー（config.json の読み込みエラー・ショートカットの登録失敗など。ADR-0021）
  */
 export type WindowContext =
   { kind: 'board'; projectId: number; name: string } | { kind: 'create'; errors: RepoError[] };
