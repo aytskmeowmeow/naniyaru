@@ -41,6 +41,23 @@ export function isStage(v: unknown): v is Stage {
   return STAGES.some((s) => s === v);
 }
 
+/**
+ * コードのステージ一覧と DB の stages の突き合わせ。集合として比べ、同じなら null。
+ * ずれていれば、エラーダイアログに出す文を返す（値はコードの並び・名前順）
+ */
+export function stageMismatchMessage(
+  codeStages: readonly string[],
+  dbStages: readonly string[],
+): string | null {
+  const missingInDb = codeStages.filter((s) => !dbStages.includes(s));
+  const missingInCode = dbStages.filter((s) => !codeStages.includes(s)).sort();
+  if (missingInDb.length === 0 && missingInCode.length === 0) return null;
+  const lines = ['DB のステージ一覧がアプリと一致しません'];
+  if (missingInDb.length > 0) lines.push(`DB に無い: ${missingInDb.join(', ')}`);
+  if (missingInCode.length > 0) lines.push(`アプリに無い: ${missingInCode.join(', ')}`);
+  return lines.join('\n');
+}
+
 export function taskKey(id: number): IssueKey {
   return `task:${id}`;
 }

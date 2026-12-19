@@ -41,6 +41,7 @@ import {
   isConflict,
   isStage,
   reconcileStage,
+  stageMismatchMessage,
   stageOf,
   validateLinkInput,
   type ComputedStage,
@@ -65,6 +66,7 @@ import type {
   RepoError,
   WindowContext,
 } from '../shared/types';
+import { STAGES } from '../shared/types';
 import { loadConfig, type AppConfig } from './config';
 import {
   APP_STATE_KEYS,
@@ -74,6 +76,7 @@ import {
   openNotesStore,
   openProjectStore,
   openTaskStore,
+  readStageNames,
   type AppStateStore,
   type Db,
   type NotesStore,
@@ -1067,7 +1070,28 @@ void waitForPreviousInstance().then(() => {
 
     // 起動順序: DB → config → config.repos の取り込み → ショートカット → ウィンドウ → 取得開始
     const userData = app.getPath('userData');
-    db = openDatabase(userData);
+    try {
+      db = openDatabase(userData);
+    } catch (err) {
+      // 失敗した段は巻き戻っているので、DB は失敗した段の前の版のまま残る
+      app.focus({ steal: true });
+      dialog.showMessageBoxSync({
+        type: 'error',
+        message: 'DB の更新に失敗しました',
+        detail: err instanceof Error ? err.message : String(err),
+        buttons: ['OK'],
+      });
+      app.quit();
+      return;
+    }
+    const mismatch = stageMismatchMessage(STAGES, readStageNames(db));
+    if (mismatch !== null) {
+      // DB は will-quit で閉じる
+      app.focus({ steal: true });
+      dialog.showMessageBoxSync({ type: 'error', message: mismatch, buttons: ['OK'] });
+      app.quit();
+      return;
+    }
     notes = openNotesStore(db);
     taskStore = openTaskStore(db);
     projectStore = openProjectStore(db);

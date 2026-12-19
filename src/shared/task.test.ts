@@ -10,6 +10,7 @@ import {
   planLookups,
   stageOf,
   reconcileStage,
+  stageMismatchMessage,
   validateLinkInput,
   type TaskRecord,
   type TaskStageInput,
@@ -477,6 +478,32 @@ describe('isStage', () => {
     expect(isStage('mergeWait')).toBe(true);
     expect(isStage('done')).toBe(false);
     expect(isStage(1)).toBe(false);
+  });
+});
+
+describe('stageMismatchMessage', () => {
+  const code = ['waiting', 'ready', 'assigned', 'inProgress', 'mergeWait'];
+
+  it('一致なら null（並びが違っても一致）', () => {
+    expect(stageMismatchMessage(code, code)).toBeNull();
+    expect(stageMismatchMessage(code, [...code].reverse())).toBeNull();
+  });
+
+  it('DB に足りないとき、DB に無い値を出す', () => {
+    const msg = stageMismatchMessage(code, ['waiting', 'ready', 'assigned', 'inProgress']);
+    expect(msg).toBe('DB のステージ一覧がアプリと一致しません\nDB に無い: mergeWait');
+  });
+
+  it('DB に余計なものがあるとき、アプリに無い値を名前順で出す', () => {
+    const msg = stageMismatchMessage(code, [...code, 'zeta', 'alpha']);
+    expect(msg).toBe('DB のステージ一覧がアプリと一致しません\nアプリに無い: alpha, zeta');
+  });
+
+  it('両方あるとき、2 行とも出す', () => {
+    const msg = stageMismatchMessage(code, ['waiting', 'ready', 'assigned', 'inProgress', 'old']);
+    expect(msg).toBe(
+      'DB のステージ一覧がアプリと一致しません\nDB に無い: mergeWait\nアプリに無い: old',
+    );
   });
 });
 

@@ -27,6 +27,8 @@
 
 ### データモデル（SQLite）
 
+> 版 2 以降のスキーマは `docs/db-review/impl.md` が正（この節は経緯として残す）。
+
 ```
 projects(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
