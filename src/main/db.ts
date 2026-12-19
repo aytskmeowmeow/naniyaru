@@ -1,4 +1,5 @@
 import Database from 'better-sqlite3';
+import fs from 'node:fs';
 import path from 'node:path';
 import { issueKey, REPO_NAME_RE } from '../shared/parse';
 import {
@@ -24,68 +25,121 @@ export interface NotesStore {
 
 export const MAX_MEMO_LENGTH = 20_000;
 
-/** DB を開き、テーブルを用意する。notes と tasks は同じ接続を使う */
+/**
+ * DB を開き、移行して外部キーを有効にする。notes と tasks は同じ接続を使う。
+ * 移行に失敗したら接続を閉じて例外を投げる（DB は失敗した段の前の版のまま残る）
+ */
 export function openDatabase(userDataDir: string): Db {
   const db = new Database(path.join(userDataDir, 'naniyaru.db'));
-  db.pragma('journal_mode = WAL');
-  db.exec(`CREATE TABLE IF NOT EXISTS issue_notes (
-    repo TEXT NOT NULL,
-    issue_number INTEGER NOT NULL,
-    memo TEXT NOT NULL DEFAULT '',
-    PRIMARY KEY (repo, issue_number)
-  )`);
-  db.exec(`CREATE TABLE IF NOT EXISTS tasks (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    title TEXT NOT NULL,
-    stage TEXT NOT NULL,
-    last_computed_stage TEXT,
-    memo TEXT NOT NULL DEFAULT '',
-    issue_repo TEXT,
-    issue_number INTEGER,
-    pr_repo TEXT,
-    pr_number INTEGER,
-    created_at TEXT NOT NULL,
-    done_at TEXT
-  )`);
-  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS tasks_open_issue ON tasks (issue_repo, issue_number)
-    WHERE done_at IS NULL AND issue_repo IS NOT NULL`);
-  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS tasks_open_pr ON tasks (pr_repo, pr_number)
-    WHERE done_at IS NULL AND pr_repo IS NOT NULL`);
-  migrate(db);
+  try {
+    db.pragma('journal_mode = WAL');
+    // テーブルの作り直し中は外部キーの検査を止める。PRAGMA はトランザクションの中では効かない
+    db.pragma('foreign_keys = OFF');
+    migrate(db, userDataDir);
+    db.pragma('foreign_keys = ON');
+  } catch (err) {
+    db.close();
+    throw err;
+  }
   return db;
 }
 
-/** 現在のスキーマ版。上げるときは migrate に段を足す */
-const SCHEMA_VERSION = 1;
+interface MigrationContext {
+  db: Db;
+  userDataDir: string;
+  /** migrate を始めた時点で tasks テーブルがあったか（新しい空の DB ではないか） */
+  hadTasksTable: boolean;
+}
+
+/** 移行の 1 段。MIGRATIONS の添字 i の段を実行すると版 i + 1 になる */
+interface Migration {
+  /** トランザクションの外で、run の前に実行する（VACUUM INTO などトランザクション内で使えない処理用） */
+  before?: (ctx: MigrationContext) => void;
+  run: (db: Db) => void;
+}
 
 /**
- * PRAGMA user_version でスキーマを移行する。
- * 版 1: プロジェクト関連のテーブルと tasks.project_id を足す。
- * 1 つのトランザクションに包むので、途中で失敗しても半端な状態にならず、次回の起動でやり直せる。
+ * PRAGMA user_version でスキーマを移行する。足りない段だけを版の順に実行する。
+ * 段ごとに 1 つのトランザクションに包むので、途中で失敗しても半端な状態にならず、次回の起動でやり直せる。
  */
-function migrate(db: Db): void {
-  const version = db.pragma('user_version', { simple: true });
-  if (typeof version === 'number' && version >= SCHEMA_VERSION) return;
-  db.transaction((): void => {
-    db.exec('ALTER TABLE tasks ADD COLUMN project_id INTEGER');
-    db.exec(`CREATE TABLE IF NOT EXISTS projects (
+function migrate(db: Db, userDataDir: string): void {
+  const hadTasksTable =
+    db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'tasks'").get() !==
+    undefined;
+  const current = db.pragma('user_version', { simple: true });
+  const version = typeof current === 'number' ? current : 0;
+  for (let i = version; i < MIGRATIONS.length; i++) {
+    const step = MIGRATIONS[i];
+    if (!step) continue;
+    step.before?.({ db, userDataDir, hadTasksTable });
+    db.transaction((): void => {
+      step.run(db);
+      db.pragma(`user_version = ${i + 1}`);
+    })();
+  }
+}
+
+/** 段 2 の前処理: 版 1 の DB を naniyaru.v1-backup.db に複製する（design.md U10） */
+function backupBeforeV2(ctx: MigrationContext): void {
+  if (!ctx.hadTasksTable) return;
+  const dest = path.join(ctx.userDataDir, 'naniyaru.v1-backup.db');
+  if (fs.existsSync(dest)) return;
+  // 途中で失敗した複製が本来の名前で残ると、次回「既にある」と見て飛ばしてしまうので、一時ファイルに書いて改名する
+  const tmp = `${dest}.tmp`;
+  fs.rmSync(tmp, { force: true });
+  try {
+    ctx.db.prepare('VACUUM INTO ?').run(tmp);
+    fs.renameSync(tmp, dest);
+  } catch (err) {
+    fs.rmSync(tmp, { force: true });
+    throw err;
+  }
+}
+
+/** 段 1（版 0 → 版 1）: 初期のテーブルと、プロジェクト関連のテーブル・tasks.project_id */
+function migrateToV1(db: Db): void {
+  db.exec(`CREATE TABLE IF NOT EXISTS issue_notes (
+      repo TEXT NOT NULL,
+      issue_number INTEGER NOT NULL,
+      memo TEXT NOT NULL DEFAULT '',
+      PRIMARY KEY (repo, issue_number)
+    )`);
+  db.exec(`CREATE TABLE IF NOT EXISTS tasks (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      title TEXT NOT NULL,
+      stage TEXT NOT NULL,
+      last_computed_stage TEXT,
+      memo TEXT NOT NULL DEFAULT '',
+      issue_repo TEXT,
+      issue_number INTEGER,
+      pr_repo TEXT,
+      pr_number INTEGER,
+      created_at TEXT NOT NULL,
+      done_at TEXT
+    )`);
+  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS tasks_open_issue ON tasks (issue_repo, issue_number)
+      WHERE done_at IS NULL AND issue_repo IS NOT NULL`);
+  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS tasks_open_pr ON tasks (pr_repo, pr_number)
+      WHERE done_at IS NULL AND pr_repo IS NOT NULL`);
+  db.exec('ALTER TABLE tasks ADD COLUMN project_id INTEGER');
+  db.exec(`CREATE TABLE IF NOT EXISTS projects (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       name TEXT NOT NULL UNIQUE,
       created_at TEXT NOT NULL
     )`);
-    db.exec(`CREATE TABLE IF NOT EXISTS project_repos (
+  db.exec(`CREATE TABLE IF NOT EXISTS project_repos (
       project_id INTEGER NOT NULL,
       repo TEXT NOT NULL COLLATE NOCASE UNIQUE,
       added_at TEXT NOT NULL
     )`);
-    db.exec(`CREATE TABLE IF NOT EXISTS archived_projects (
+  db.exec(`CREATE TABLE IF NOT EXISTS archived_projects (
       id INTEGER PRIMARY KEY,
       name TEXT NOT NULL,
       repos TEXT NOT NULL,
       created_at TEXT NOT NULL,
       archived_at TEXT NOT NULL
     )`);
-    db.exec(`CREATE TABLE IF NOT EXISTS archived_tasks (
+  db.exec(`CREATE TABLE IF NOT EXISTS archived_tasks (
       id INTEGER PRIMARY KEY,
       project_id INTEGER NOT NULL,
       title TEXT NOT NULL,
@@ -100,12 +154,148 @@ function migrate(db: Db): void {
       done_at TEXT,
       archived_at TEXT NOT NULL
     )`);
-    db.exec(`CREATE TABLE IF NOT EXISTS app_state (
+  db.exec(`CREATE TABLE IF NOT EXISTS app_state (
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL
     )`);
-    db.pragma(`user_version = ${SCHEMA_VERSION}`);
-  })();
+}
+
+/** 段 2（版 1 → 版 2）: stages マスタ・外部キー・リンク用のテーブル（docs/db-review/impl.md） */
+function migrateToV2(db: Db): void {
+  db.exec('CREATE TABLE stages (name TEXT PRIMARY KEY)');
+  db.exec(
+    "INSERT INTO stages (name) VALUES ('waiting'), ('ready'), ('assigned'), ('inProgress'), ('mergeWait')",
+  );
+
+  db.exec('ALTER TABLE tasks RENAME TO tasks_v1');
+  db.exec('ALTER TABLE project_repos RENAME TO project_repos_v1');
+  db.exec('ALTER TABLE archived_tasks RENAME TO archived_tasks_v1');
+
+  db.exec(`CREATE TABLE project_repos (
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE RESTRICT,
+    repo TEXT NOT NULL COLLATE NOCASE UNIQUE,
+    added_at TEXT NOT NULL
+  )`);
+  // 存在しないプロジェクトを指す行は写さない（design.md U11）。selectRepos が rowid の順に読むので順を保つ
+  db.exec(`INSERT INTO project_repos (project_id, repo, added_at)
+    SELECT project_id, repo, added_at FROM project_repos_v1
+    WHERE project_id IN (SELECT id FROM projects) ORDER BY rowid`);
+
+  db.exec(`CREATE TABLE tasks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE RESTRICT,
+    title TEXT NOT NULL,
+    stage TEXT NOT NULL REFERENCES stages(name) ON UPDATE CASCADE ON DELETE RESTRICT,
+    last_computed_stage TEXT REFERENCES stages(name) ON UPDATE CASCADE ON DELETE RESTRICT,
+    memo TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    done_at TEXT
+  )`);
+  // project_id が NULL / 存在しないプロジェクトを指す行は写さない。5 値以外のステージは寄せる
+  db.exec(`INSERT INTO tasks (id, project_id, title, stage, last_computed_stage, memo, created_at, done_at)
+    SELECT id, project_id, title,
+      CASE WHEN stage IN (SELECT name FROM stages) THEN stage ELSE 'ready' END,
+      CASE WHEN last_computed_stage IN (SELECT name FROM stages) THEN last_computed_stage ELSE NULL END,
+      memo, created_at, done_at
+    FROM tasks_v1 WHERE project_id IN (SELECT id FROM projects) ORDER BY id`);
+
+  // tasks の続きの番号を引き継ぐ。戻ると新しい id がアーカイブ済みの id と重なる
+  const seq = db
+    .prepare<[], { n: number }>(
+      `SELECT max(
+         COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'tasks_v1'), 0),
+         COALESCE((SELECT MAX(id) FROM archived_tasks_v1), 0)
+       ) AS n`,
+    )
+    .get();
+  db.exec("DELETE FROM sqlite_sequence WHERE name = 'tasks'");
+  db.prepare<[number]>("INSERT INTO sqlite_sequence (name, seq) VALUES ('tasks', ?)").run(
+    seq?.n ?? 0,
+  );
+
+  db.exec(`CREATE TABLE task_github_links (
+    task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('issue', 'pr')),
+    repo TEXT NOT NULL COLLATE NOCASE,
+    number INTEGER NOT NULL,
+    PRIMARY KEY (task_id, kind)
+  )`);
+  db.exec('CREATE INDEX task_github_links_target ON task_github_links (kind, repo, number)');
+  db.exec(`CREATE TABLE task_urls (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    url TEXT NOT NULL,
+    label TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  )`);
+  db.exec('CREATE INDEX task_urls_task ON task_urls (task_id)');
+  db.exec(`INSERT INTO task_github_links (task_id, kind, repo, number)
+    SELECT id, 'issue', issue_repo, issue_number FROM tasks_v1
+    WHERE issue_repo IS NOT NULL AND issue_number IS NOT NULL AND id IN (SELECT id FROM tasks)`);
+  db.exec(`INSERT INTO task_github_links (task_id, kind, repo, number)
+    SELECT id, 'pr', pr_repo, pr_number FROM tasks_v1
+    WHERE pr_repo IS NOT NULL AND pr_number IS NOT NULL AND id IN (SELECT id FROM tasks)`);
+
+  // アーカイブ側。stage 系に外部キーは付けない（design.md）
+  db.exec(`CREATE TABLE archived_tasks (
+    id INTEGER PRIMARY KEY,
+    project_id INTEGER NOT NULL REFERENCES archived_projects(id) ON DELETE RESTRICT,
+    title TEXT NOT NULL,
+    stage TEXT NOT NULL,
+    last_computed_stage TEXT,
+    memo TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    done_at TEXT,
+    archived_at TEXT NOT NULL
+  )`);
+  db.exec(`CREATE TABLE archived_task_github_links (
+    task_id INTEGER NOT NULL REFERENCES archived_tasks(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('issue', 'pr')),
+    repo TEXT NOT NULL COLLATE NOCASE,
+    number INTEGER NOT NULL,
+    PRIMARY KEY (task_id, kind)
+  )`);
+  db.exec(`CREATE TABLE archived_task_urls (
+    id INTEGER PRIMARY KEY,
+    task_id INTEGER NOT NULL REFERENCES archived_tasks(id) ON DELETE CASCADE,
+    url TEXT NOT NULL,
+    label TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  )`);
+  db.exec(`INSERT INTO archived_tasks (id, project_id, title, stage, last_computed_stage, memo,
+      created_at, done_at, archived_at)
+    SELECT id, project_id, title, stage, last_computed_stage, memo, created_at, done_at, archived_at
+    FROM archived_tasks_v1 WHERE project_id IN (SELECT id FROM archived_projects)`);
+  db.exec(`INSERT INTO archived_task_github_links (task_id, kind, repo, number)
+    SELECT id, 'issue', issue_repo, issue_number FROM archived_tasks_v1
+    WHERE issue_repo IS NOT NULL AND issue_number IS NOT NULL
+      AND id IN (SELECT id FROM archived_tasks)`);
+  db.exec(`INSERT INTO archived_task_github_links (task_id, kind, repo, number)
+    SELECT id, 'pr', pr_repo, pr_number FROM archived_tasks_v1
+    WHERE pr_repo IS NOT NULL AND pr_number IS NOT NULL AND id IN (SELECT id FROM archived_tasks)`);
+
+  db.exec('DROP TABLE tasks_v1');
+  db.exec('DROP TABLE project_repos_v1');
+  db.exec('DROP TABLE archived_tasks_v1');
+
+  // 手順の誤りの保険。違反が 1 行でもあればトランザクションごと巻き戻す
+  const violations = db.pragma('foreign_key_check');
+  if (Array.isArray(violations) && violations.length > 0) {
+    throw new Error(`foreign key check failed (${violations.length} rows)`);
+  }
+}
+
+const MIGRATIONS: ReadonlyArray<Migration> = [
+  { run: migrateToV1 },
+  { before: backupBeforeV2, run: migrateToV2 },
+];
+
+/** 起動時の突き合わせ用。stages テーブルの中身を返す */
+export function readStageNames(db: Db): string[] {
+  return db
+    .prepare<[], { name: string }>('SELECT name FROM stages')
+    .all()
+    .map((r) => r.name);
 }
 
 export function openNotesStore(db: Db): NotesStore {
@@ -194,20 +384,32 @@ function toRecord(row: TaskRow): TaskRecord | null {
   };
 }
 
+/** 一意制約・主キーの違反だけを拾う（外部キー違反などは含めない） */
 function isUniqueViolation(err: unknown): boolean {
-  return err instanceof Error && 'code' in err && String(err.code).startsWith('SQLITE_CONSTRAINT');
+  return (
+    err instanceof Error &&
+    'code' in err &&
+    (err.code === 'SQLITE_CONSTRAINT_UNIQUE' || err.code === 'SQLITE_CONSTRAINT_PRIMARYKEY')
+  );
 }
 
 const ALREADY_LINKED = 'すでに別のタスクに紐づいています';
 
+type LinkKind = 'issue' | 'pr';
+
+// task_github_links を kind ごとに LEFT JOIN して、TaskRow の形（issue_repo など）で返す
+const TASK_SELECT = `SELECT t.id, t.title, t.stage, t.last_computed_stage, t.memo,
+    i.repo AS issue_repo, i.number AS issue_number, p.repo AS pr_repo, p.number AS pr_number
+  FROM tasks t
+  LEFT JOIN task_github_links i ON i.task_id = t.id AND i.kind = 'issue'
+  LEFT JOIN task_github_links p ON p.task_id = t.id AND p.kind = 'pr'`;
+
 export function openTaskStore(db: Db): TaskStore {
   const selectOpen = db.prepare<[number], TaskRow>(
-    `SELECT id, title, stage, last_computed_stage, memo, issue_repo, issue_number, pr_repo, pr_number
-     FROM tasks WHERE project_id = ? AND done_at IS NULL ORDER BY id`,
+    `${TASK_SELECT} WHERE t.project_id = ? AND t.done_at IS NULL ORDER BY t.id`,
   );
   const selectOne = db.prepare<[number, number], TaskRow>(
-    `SELECT id, title, stage, last_computed_stage, memo, issue_repo, issue_number, pr_repo, pr_number
-     FROM tasks WHERE id = ? AND project_id = ? AND done_at IS NULL`,
+    `${TASK_SELECT} WHERE t.id = ? AND t.project_id = ? AND t.done_at IS NULL`,
   );
   const insert = db.prepare<[number, string, string, string, string]>(
     'INSERT INTO tasks (project_id, title, stage, memo, created_at) VALUES (?, ?, ?, ?, ?)',
@@ -221,13 +423,16 @@ export function openTaskStore(db: Db): TaskStore {
   const updateMemo = db.prepare<[string, number, number]>(
     'UPDATE tasks SET memo = ? WHERE id = ? AND project_id = ? AND done_at IS NULL',
   );
-  const updateIssue = db.prepare<[string | null, number | null, number, number]>(
-    `UPDATE tasks SET issue_repo = ?, issue_number = ?
-     WHERE id = ? AND project_id = ? AND done_at IS NULL`,
+  const deleteLink = db.prepare<[number, string]>(
+    'DELETE FROM task_github_links WHERE task_id = ? AND kind = ?',
   );
-  const updatePr = db.prepare<[string | null, number | null, number, number]>(
-    `UPDATE tasks SET pr_repo = ?, pr_number = ?
-     WHERE id = ? AND project_id = ? AND done_at IS NULL`,
+  const insertLink = db.prepare<[number, string, string, number]>(
+    'INSERT INTO task_github_links (task_id, kind, repo, number) VALUES (?, ?, ?, ?)',
+  );
+  // 同じ Issue / PR に付く未完了のタスク（プロジェクトでは絞らない）。repo 列は NOCASE
+  const countOpenLinked = db.prepare<[string, string, number], { n: number }>(
+    `SELECT COUNT(*) AS n FROM task_github_links l JOIN tasks t ON t.id = l.task_id
+     WHERE l.kind = ? AND l.repo = ? AND l.number = ? AND t.done_at IS NULL`,
   );
   const updateDone = db.prepare<[string, number, number]>(
     'UPDATE tasks SET done_at = ? WHERE id = ? AND project_id = ? AND done_at IS NULL',
@@ -250,16 +455,36 @@ export function openTaskStore(db: Db): TaskStore {
     return rec;
   }
 
-  // Issue を紐づけるとき、同じトランザクションで Issue のメモをタスクのメモへ移す
-  const linkIssueTx = db.transaction((projectId: number, id: number, ref: IssueRef): void => {
-    const note = selectNote.get(ref.repo, ref.number);
-    updateIssue.run(ref.repo, ref.number, id, projectId);
-    if (note) {
-      // 合わせたメモが長さ上限を超えても切り詰めずに保存する（メモを失わないため）
-      updateMemo.run(mergeMemo(requireTask(projectId, id).memo, note.memo), id, projectId);
-      deleteNote.run(ref.repo, ref.number);
-    }
-  });
+  // 同じ Issue / PR に付く未完了のタスクの数え直しと書き込みを 1 つのトランザクションで行う。
+  // Issue を紐づけるときは、同じトランザクションで Issue のメモをタスクのメモへ移す
+  const linkTx = db.transaction(
+    (projectId: number, id: number, kind: LinkKind, ref: IssueRef | null): LinkResult => {
+      const task = requireTask(projectId, id);
+      if (ref === null) {
+        deleteLink.run(id, kind);
+        return { ok: true };
+      }
+      if ((kind === 'issue' ? task.issue : task.pr) !== null) {
+        return {
+          ok: false,
+          reason: `先に今の ${kind === 'issue' ? 'Issue' : 'PR'} の紐付けを外してください`,
+        };
+      }
+      if ((countOpenLinked.get(kind, ref.repo, ref.number)?.n ?? 0) > 0) {
+        return { ok: false, reason: ALREADY_LINKED };
+      }
+      insertLink.run(id, kind, ref.repo, ref.number);
+      if (kind === 'issue') {
+        const note = selectNote.get(ref.repo, ref.number);
+        if (note) {
+          // 合わせたメモが長さ上限を超えても切り詰めずに保存する（メモを失わないため）
+          updateMemo.run(mergeMemo(task.memo, note.memo), id, projectId);
+          deleteNote.run(ref.repo, ref.number);
+        }
+      }
+      return { ok: true };
+    },
+  );
 
   return {
     list(projectId: number): TaskRecord[] {
@@ -285,34 +510,10 @@ export function openTaskStore(db: Db): TaskStore {
       if (updateMemo.run(memo, id, projectId).changes === 0) throw new Error('task not found');
     },
     linkIssue(projectId: number, id: number, ref: IssueRef | null): LinkResult {
-      const task = requireTask(projectId, id);
-      if (ref === null) {
-        updateIssue.run(null, null, id, projectId);
-        return { ok: true };
-      }
-      if (task.issue) return { ok: false, reason: '先に今の Issue の紐付けを外してください' };
-      try {
-        linkIssueTx(projectId, id, ref);
-      } catch (err) {
-        if (isUniqueViolation(err)) return { ok: false, reason: ALREADY_LINKED };
-        throw err;
-      }
-      return { ok: true };
+      return linkTx(projectId, id, 'issue', ref);
     },
     linkPr(projectId: number, id: number, ref: IssueRef | null): LinkResult {
-      const task = requireTask(projectId, id);
-      if (ref === null) {
-        updatePr.run(null, null, id, projectId);
-        return { ok: true };
-      }
-      if (task.pr) return { ok: false, reason: '先に今の PR の紐付けを外してください' };
-      try {
-        updatePr.run(ref.repo, ref.number, id, projectId);
-      } catch (err) {
-        if (isUniqueViolation(err)) return { ok: false, reason: ALREADY_LINKED };
-        throw err;
-      }
-      return { ok: true };
+      return linkTx(projectId, id, 'pr', ref);
     },
     complete(projectId: number, id: number): void {
       if (updateDone.run(new Date().toISOString(), id, projectId).changes === 0) {
@@ -381,9 +582,6 @@ export interface ProjectStore {
   /** id 順 */
   list(): ProjectRecord[];
   get(id: number): ProjectRecord | null;
-  /**
-   * プロジェクトを作る。作る前の件数が 0 なら、project_id が NULL の既存タスクをこのプロジェクトに所属させる
-   */
   create(name: string, repos: readonly string[]): ProjectCreateResult;
   rename(id: number, name: string): ProjectOpResult;
   addRepo(id: number, repo: string): ProjectOpResult;
@@ -430,12 +628,10 @@ export function openProjectStore(db: Db): ProjectStore {
   const deleteRepo = db.prepare<[number, string]>(
     'DELETE FROM project_repos WHERE project_id = ? AND repo = ?',
   );
-  const adoptOrphanTasks = db.prepare<[number]>(
-    'UPDATE tasks SET project_id = ? WHERE project_id IS NULL',
-  );
-  const countLinkedOpen = db.prepare<[string, string], { n: number }>(
-    `SELECT COUNT(*) AS n FROM tasks
-     WHERE done_at IS NULL AND (issue_repo = ? COLLATE NOCASE OR pr_repo = ? COLLATE NOCASE)`,
+  // repo 列は NOCASE なので大文字小文字を区別しない
+  const countLinkedOpen = db.prepare<[string], { n: number }>(
+    `SELECT COUNT(DISTINCT t.id) AS n FROM task_github_links l JOIN tasks t ON t.id = l.task_id
+     WHERE t.done_at IS NULL AND l.repo = ?`,
   );
   const countOpen = db.prepare<[number], { n: number }>(
     'SELECT COUNT(*) AS n FROM tasks WHERE project_id = ? AND done_at IS NULL',
@@ -450,13 +646,24 @@ export function openProjectStore(db: Db): ProjectStore {
   const selectCreatedAt = db.prepare<[number], { created_at: string }>(
     'SELECT created_at FROM projects WHERE id = ?',
   );
-  // tasks に列を足すときは archived_tasks とこの 2 本にも足す（SELECT * にしない）
+  // tasks / task_github_links / task_urls に列を足すときは archived_* とこの 3 本にも足す（SELECT * にしない）
   const archiveTasks = db.prepare<[string, number]>(
     `INSERT INTO archived_tasks (id, project_id, title, stage, last_computed_stage, memo,
-       issue_repo, issue_number, pr_repo, pr_number, created_at, done_at, archived_at)
-     SELECT id, project_id, title, stage, last_computed_stage, memo,
-       issue_repo, issue_number, pr_repo, pr_number, created_at, done_at, ?
+       created_at, done_at, archived_at)
+     SELECT id, project_id, title, stage, last_computed_stage, memo, created_at, done_at, ?
      FROM tasks WHERE project_id = ? AND done_at IS NOT NULL`,
+  );
+  const archiveLinks = db.prepare<[number]>(
+    `INSERT INTO archived_task_github_links (task_id, kind, repo, number)
+     SELECT l.task_id, l.kind, l.repo, l.number
+     FROM task_github_links l JOIN tasks t ON t.id = l.task_id
+     WHERE t.project_id = ? AND t.done_at IS NOT NULL`,
+  );
+  const archiveUrls = db.prepare<[number]>(
+    `INSERT INTO archived_task_urls (id, task_id, url, label, created_at)
+     SELECT u.id, u.task_id, u.url, u.label, u.created_at
+     FROM task_urls u JOIN tasks t ON t.id = u.task_id
+     WHERE t.project_id = ? AND t.done_at IS NOT NULL`,
   );
   const deleteDoneTasks = db.prepare<[number]>(
     'DELETE FROM tasks WHERE project_id = ? AND done_at IS NOT NULL',
@@ -487,10 +694,8 @@ export function openProjectStore(db: Db): ProjectStore {
 
   function insertProjectWithRepos(name: string, repos: readonly string[]): number {
     const now = new Date().toISOString();
-    const orphanAdopt = (countProjects.get()?.n ?? 0) === 0;
     const id = Number(insertProject.run(name, now).lastInsertRowid);
     for (const repo of repos) insertRepo.run(id, repo, now);
-    if (orphanAdopt) adoptOrphanTasks.run(id);
     return id;
   }
 
@@ -523,7 +728,7 @@ export function openProjectStore(db: Db): ProjectStore {
 
   const removeRepoTx = db.transaction((id: number, repo: string): ProjectOpResult => {
     // プロジェクトで絞らず全体で数える（impl.md「紐付け検証・削除の拒否判定」）
-    const linked = countLinkedOpen.get(repo, repo)?.n ?? 0;
+    const linked = countLinkedOpen.get(repo)?.n ?? 0;
     if (linked > 0) return { ok: false, reason: repoRemovalBlockedReason(linked) };
     if (deleteRepo.run(id, repo).changes === 0) {
       return { ok: false, reason: `${repo} はこのプロジェクトにありません` };
@@ -541,6 +746,9 @@ export function openProjectStore(db: Db): ProjectStore {
     const createdAt = selectCreatedAt.get(id)?.created_at ?? now;
     insertArchivedProject.run(id, project.name, JSON.stringify(repos), createdAt, now);
     archiveTasks.run(now, id);
+    archiveLinks.run(id);
+    archiveUrls.run(id);
+    // リンクは ON DELETE CASCADE で一緒に消える
     deleteDoneTasks.run(id);
     deleteProjectRepos.run(id);
     deleteProject.run(id);
