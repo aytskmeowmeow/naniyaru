@@ -1,5 +1,4 @@
 import { app, Menu, type MenuItemConstructorOptions } from 'electron';
-import { fullScreenMenuLabel } from '../shared/menuLabel';
 
 /** 「プロジェクト設定…」の id（前面がプロジェクトのウィンドウでないとき＝作成画面・前面なしは押せなくする） */
 export const MENU_ID_PROJECT_SETTINGS = 'project-settings';
@@ -15,8 +14,6 @@ export interface AppMenuDeps {
   /** 前面のプロジェクトだけを取得し直す */
   refreshFront: () => void;
   openProject: (projectId: number) => void;
-  /** 前面のウィンドウがフルスクリーンか（「表示」のフルスクリーンの項目の文言に使う） */
-  frontIsFullScreen: boolean;
 }
 
 /**
@@ -47,6 +44,12 @@ export function buildAppMenu(deps: AppMenuDeps): Menu {
           click: deps.openSettings,
         },
         { label: '新しいプロジェクト…', accelerator: 'CommandOrControl+N', click: deps.openCreate },
+        {
+          id: MENU_ID_REFRESH_FRONT,
+          label: '今すぐ更新',
+          accelerator: 'CommandOrControl+R',
+          click: deps.refreshFront,
+        },
         { type: 'separator' },
         { role: 'quit', label: '終了' },
       ],
@@ -61,19 +64,6 @@ export function buildAppMenu(deps: AppMenuDeps): Menu {
         { role: 'copy', label: 'コピー' },
         { role: 'paste', label: 'ペースト' },
         { role: 'selectAll', label: 'すべてを選択' },
-      ],
-    },
-    {
-      label: '表示',
-      submenu: [
-        {
-          id: MENU_ID_REFRESH_FRONT,
-          label: '今すぐ更新',
-          accelerator: 'CommandOrControl+R',
-          click: deps.refreshFront,
-        },
-        { type: 'separator' },
-        { role: 'togglefullscreen', label: fullScreenMenuLabel(deps.frontIsFullScreen) },
       ],
     },
     {

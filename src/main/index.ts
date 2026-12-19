@@ -9,7 +9,6 @@ import {
   Notification,
   session,
   shell,
-  systemPreferences,
   Tray,
   type IpcMainInvokeEvent,
   type MenuItemConstructorOptions,
@@ -543,7 +542,6 @@ function rebuildAppMenu(): void {
         if (ctx?.kind === 'board') void refreshProject(ctx.projectId);
       },
       openProject: (id) => void openProjectWindow(id),
-      frontIsFullScreen: BrowserWindow.getFocusedWindow()?.isFullScreen() ?? false,
     }),
   );
   updateFrontProjectMenuItems();
@@ -1025,22 +1023,8 @@ app.on('will-quit', () => {
 // 全ウィンドウを閉じても常駐し続ける
 app.on('window-all-closed', () => undefined);
 
-// macOS が自動で差し込む「フルスクリーンにする」を止める（自前の togglefullscreen の項目に置き換える）。ready より前に必要
-if (process.platform === 'darwin') {
-  systemPreferences.setUserDefault('NSFullScreenMenuItemEverywhere', 'boolean', false);
-}
-
-// 文言の更新は作り直しが要るので、前面の変更・フルスクリーンの出入りのたびにアプリメニューを組み直す
-// 終了処理中は組み直さない（will-quit で DB を閉じた後に listProjects を呼ばないため）
-function rebuildAppMenuUnlessQuitting(): void {
-  if (!quitting) rebuildAppMenu();
-}
-app.on('browser-window-focus', rebuildAppMenuUnlessQuitting);
-app.on('browser-window-blur', rebuildAppMenuUnlessQuitting);
-app.on('browser-window-created', (_e, win) => {
-  win.on('enter-full-screen', rebuildAppMenuUnlessQuitting);
-  win.on('leave-full-screen', rebuildAppMenuUnlessQuitting);
-});
+app.on('browser-window-focus', updateFrontProjectMenuItems);
+app.on('browser-window-blur', updateFrontProjectMenuItems);
 
 app.on('web-contents-created', (_e, contents) => {
   contents.on('will-attach-webview', (event) => event.preventDefault());
