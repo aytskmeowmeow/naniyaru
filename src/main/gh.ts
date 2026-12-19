@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
+import { parseJson, parseRepoView, repoCheckFailureReason } from './ghParse';
 
 export type GhErrorKind = 'not-installed' | 'not-authenticated' | 'network' | 'other';
 
@@ -74,6 +75,24 @@ export interface RunGhOptions {
   /** gh の {owner} / {repo} プレースホルダと --repo 省略時の対象。検証済みの値だけを渡す */
   ghRepo?: string;
   timeoutMs?: number;
+}
+
+export type RepoCheckResult = { ok: true; nameWithOwner: string } | { ok: false; reason: string };
+
+/**
+ * リポジトリが見えるか確認し、返ってきた表記（nameWithOwner）を得る。
+ * repo は parseRepoInput で検証済みの値だけを渡す
+ */
+export async function checkRepoExists(repo: string): Promise<RepoCheckResult> {
+  const res = await runGh(['repo', 'view', repo, '--json', 'nameWithOwner'], { ghRepo: repo });
+  if (!res.ok) {
+    return { ok: false, reason: repoCheckFailureReason(repo, res.error.kind, res.error.message) };
+  }
+  const nameWithOwner = parseRepoView(parseJson(res.stdout));
+  if (nameWithOwner === null) {
+    return { ok: false, reason: `${repo} が見つかりません（gh で見えません）` };
+  }
+  return { ok: true, nameWithOwner };
 }
 
 /**

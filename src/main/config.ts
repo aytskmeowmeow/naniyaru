@@ -17,6 +17,8 @@ export type ConfigResult =
 const DEFAULT_POLL_SEC = 60;
 const MIN_POLL_SEC = 15;
 const DEFAULT_SHORTCUT = 'CommandOrControl+Shift+T';
+export const DEFAULT_IN_PROGRESS_LABEL = 'in progress';
+export const DEFAULT_AUTO_UPDATE = true;
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -27,11 +29,12 @@ export function validateConfig(
 ): { ok: true; config: AppConfig } | { ok: false; message: string } {
   if (!isRecord(json)) return { ok: false, message: 'config.json がオブジェクトではありません。' };
 
-  const repos = json['repos'];
-  if (!Array.isArray(repos) || repos.length === 0) {
+  // repos は任意。省略も空配列も「リポジトリ無し」として通す
+  const repos = json['repos'] ?? [];
+  if (!Array.isArray(repos)) {
     return {
       ok: false,
-      message: 'repos に "owner/name" 形式のリポジトリを 1 つ以上指定してください。',
+      message: 'repos は "owner/name" 形式のリポジトリの配列で指定してください。',
     };
   }
   const validRepos: string[] = [];
@@ -83,7 +86,7 @@ export function validateConfig(
       labels: { inProgress },
       pollIntervalSec,
       shortcut: typeof shortcut === 'string' ? shortcut : DEFAULT_SHORTCUT,
-      autoUpdate: autoUpdate ?? true,
+      autoUpdate: autoUpdate ?? DEFAULT_AUTO_UPDATE,
     },
   };
 }
@@ -99,9 +102,18 @@ export function loadConfig(userDataDir: string, devProjectDir: string | null): C
 
   const found = candidates.find((p) => existsSync(p));
   if (!found) {
+    // config.json が無いときはエラーにせず既定値で動かす（design.md U22）。
+    // path は置く予定の場所（そのパスにファイルは無い）
     return {
-      ok: false,
-      message: `config.json が見つかりません。config.example.json をコピーして次のいずれかに置いてください: ${candidates.join(' / ')}`,
+      ok: true,
+      config: {
+        repos: [],
+        labels: { inProgress: DEFAULT_IN_PROGRESS_LABEL },
+        pollIntervalSec: DEFAULT_POLL_SEC,
+        shortcut: DEFAULT_SHORTCUT,
+        autoUpdate: DEFAULT_AUTO_UPDATE,
+      },
+      path: path.join(userDataDir, 'config.json'),
     };
   }
 

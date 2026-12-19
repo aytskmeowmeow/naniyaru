@@ -1,4 +1,5 @@
 import { REPO_NAME_RE } from '../shared/parse';
+import type { GhErrorKind } from './gh';
 import { isPrReady } from '../shared/stage';
 import type {
   CiState,
@@ -206,6 +207,29 @@ export function parseIssueView(
   const state = toState(str(json, 'state'));
   if (state === null) return null;
   return { title: str(json, 'title'), state, url: str(json, 'url') };
+}
+
+/** リポジトリの存在確認（repo view の nameWithOwner）。リポジトリ名として妥当でなければ null */
+export function parseRepoView(json: unknown): string | null {
+  if (!isRecord(json)) return null;
+  const name = str(json, 'nameWithOwner');
+  return REPO_NAME_RE.test(name) ? name : null;
+}
+
+/**
+ * リポジトリの存在確認に失敗したときの拒否理由。
+ * 未インストール・未認証は gh のメッセージ、ネットワークは専用の文言、それ以外は「見つかりません」。
+ * 存在しないリポジトリに対しても "Could not resolve to a Repository" が返り、
+ * gh.ts の分類ではネットワーク扱いになるので、その文言は「見つかりません」に戻す。
+ */
+export function repoCheckFailureReason(repo: string, kind: GhErrorKind, message: string): string {
+  const notFound = `${repo} が見つかりません（gh で見えません）`;
+  if (kind === 'not-installed' || kind === 'not-authenticated') return message;
+  if (kind === 'network') {
+    if (message.toLowerCase().includes('could not resolve to a repository')) return notFound;
+    return '確認できませんでした（ネットワーク）';
+  }
+  return notFound;
 }
 
 function toPrState(v: string): PrState | null {
