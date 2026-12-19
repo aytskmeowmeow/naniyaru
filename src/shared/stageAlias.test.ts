@@ -25,6 +25,7 @@ function card(key: string, over: Partial<Card> = {}): Card {
   };
 }
 
+// ADR-0024
 describe('newlyReady: aliasKeys 対応', () => {
   it('前回が null（初回）なら通知しない', () => {
     expect(newlyReady(null, [card('a')])).toEqual([]);

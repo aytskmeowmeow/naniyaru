@@ -102,7 +102,7 @@ export function loadConfig(userDataDir: string, devProjectDir: string | null): C
 
   const found = candidates.find((p) => existsSync(p));
   if (!found) {
-    // config.json が無いときはエラーにせず既定値で動かす（design.md U22）。
+    // config.json が無いときはエラーにせず既定値で動かす（ADR-0015）。
     // path は置く予定の場所（そのパスにファイルは無い）
     return {
       ok: true,

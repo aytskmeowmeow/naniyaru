@@ -79,7 +79,7 @@ function migrate(db: Db, userDataDir: string): void {
   }
 }
 
-/** 段 2 の前処理: 版 1 の DB を naniyaru.v1-backup.db に複製する（design.md U10） */
+/** 段 2 の前処理: 版 1 の DB を naniyaru.v1-backup.db に複製する（ADR-0041） */
 function backupBeforeV2(ctx: MigrationContext): void {
   if (!ctx.hadTasksTable) return;
   const dest = path.join(ctx.userDataDir, 'naniyaru.v1-backup.db');
@@ -160,7 +160,7 @@ function migrateToV1(db: Db): void {
     )`);
 }
 
-/** 段 2（版 1 → 版 2）: stages マスタ・外部キー・リンク用のテーブル（docs/db-review/impl.md） */
+/** 段 2（版 1 → 版 2）: stages マスタ・外部キー・リンク用のテーブル（ADR-0033・ADR-0035・ADR-0037・ADR-0040） */
 function migrateToV2(db: Db): void {
   db.exec('CREATE TABLE stages (name TEXT PRIMARY KEY)');
   db.exec(
@@ -176,7 +176,7 @@ function migrateToV2(db: Db): void {
     repo TEXT NOT NULL COLLATE NOCASE UNIQUE,
     added_at TEXT NOT NULL
   )`);
-  // 存在しないプロジェクトを指す行は写さない（design.md U11）。selectRepos が rowid の順に読むので順を保つ
+  // 存在しないプロジェクトを指す行は写さない（ADR-0040）。selectRepos が rowid の順に読むので順を保つ
   db.exec(`INSERT INTO project_repos (project_id, repo, added_at)
     SELECT project_id, repo, added_at FROM project_repos_v1
     WHERE project_id IN (SELECT id FROM projects) ORDER BY rowid`);
@@ -236,7 +236,7 @@ function migrateToV2(db: Db): void {
     SELECT id, 'pr', pr_repo, pr_number FROM tasks_v1
     WHERE pr_repo IS NOT NULL AND pr_number IS NOT NULL AND id IN (SELECT id FROM tasks)`);
 
-  // アーカイブ側。stage 系に外部キーは付けない（design.md）
+  // アーカイブ側。stage 系に外部キーは付けない（ADR-0033）
   db.exec(`CREATE TABLE archived_tasks (
     id INTEGER PRIMARY KEY,
     project_id INTEGER NOT NULL REFERENCES archived_projects(id) ON DELETE RESTRICT,
@@ -727,7 +727,9 @@ export function openProjectStore(db: Db): ProjectStore {
   });
 
   const removeRepoTx = db.transaction((id: number, repo: string): ProjectOpResult => {
-    // プロジェクトで絞らず全体で数える（impl.md「紐付け検証・削除の拒否判定」）
+    // 未完了タスクが紐づくリポジトリは外せない（ADR-0019）。件数はプロジェクトで絞らず全体で数える。
+    // 別のプロジェクトのタスクに紐づいたまま残った古いタスクを数え漏らすと、
+    // リポジトリを入れ直したときにそのタスクの状態を取得できなくなるため
     const linked = countLinkedOpen.get(repo)?.n ?? 0;
     if (linked > 0) return { ok: false, reason: repoRemovalBlockedReason(linked) };
     if (deleteRepo.run(id, repo).changes === 0) {

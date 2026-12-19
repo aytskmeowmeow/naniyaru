@@ -90,7 +90,7 @@ import { UpdateController } from './autoUpdate';
 import { buildAppMenu, MENU_ID_PROJECT_SETTINGS, MENU_ID_REFRESH_FRONT } from './appMenu';
 import { WindowManager, type SenderContext } from './windows';
 
-/** 更新後の再起動で付ける引数。付いていたら更新完了の通知を出し、ウィンドウを背面に開く（design.md U19） */
+/** 更新後の再起動で付ける引数。付いていたら更新完了の通知を出し、ウィンドウを背面に開く（ADR-0026） */
 const UPDATED_ARG = '--naniyaru-updated=';
 /** 更新後の再起動で、終了を待つ古いプロセスの pid を渡す引数 */
 const WAIT_PID_ARG = '--naniyaru-wait-pid=';
@@ -171,7 +171,7 @@ function saveLastOpened(projectId: number): void {
   appState?.set(APP_STATE_KEYS.lastOpenedProjectId, String(projectId));
 }
 
-/** 全体のエラー（作成画面に出す分。design.md U21） */
+/** 全体のエラー（作成画面に出す分。ADR-0021） */
 function globalErrors(): RepoError[] {
   return globalError ? [...persistentErrors, globalError] : [...persistentErrors];
 }
@@ -922,7 +922,7 @@ async function deleteProject(event: IpcMainInvokeEvent): Promise<ProjectDeleteRe
   rebuildMenus();
   updateTrayTitle();
   // 応答を返す前に送り元を破棄すると invoke の応答が失われるので、返した後に破棄する。
-  // 最後の 1 件でも作成画面は自動では開かない（design.md U25）
+  // 最後の 1 件でも作成画面は自動では開かない（ADR-0020）
   setImmediate(() => windows.destroyProjectWindow(projectId));
   return { ok: true };
 }
@@ -1119,7 +1119,7 @@ void waitForPreviousInstance().then(() => {
     const updatedTo = process.argv
       .find((a) => a.startsWith(UPDATED_ARG))
       ?.slice(UPDATED_ARG.length);
-    // 自動更新後の再起動では、作業中のアプリのフォーカスを奪わないよう背面に開く（design.md U19）
+    // 自動更新後の再起動では、作業中のアプリのフォーカスを奪わないよう背面に開く（ADR-0026）
     void openStartupWindows(updatedTo !== undefined);
 
     if (config) {

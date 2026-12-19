@@ -5,12 +5,14 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { loadConfig, validateConfig } from './config';
 
 describe('validateConfig の repos', () => {
+  // ADR-0014
   it('repos が無くても [] で通る', () => {
     const r = validateConfig({ labels: { inProgress: 'wip' } });
     expect(r.ok).toBe(true);
     if (r.ok) expect(r.config.repos).toEqual([]);
   });
 
+  // ADR-0014
   it('repos: [] も通る', () => {
     const r = validateConfig({ repos: [], labels: { inProgress: 'wip' } });
     expect(r.ok).toBe(true);
@@ -33,6 +35,7 @@ describe('validateConfig の repos', () => {
   });
 });
 
+// ADR-0015
 describe('loadConfig', () => {
   let dir: string;
 
@@ -44,7 +47,7 @@ describe('loadConfig', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('config.json が無ければ既定値の ok: true（U22）', () => {
+  it('config.json が無ければ既定値の ok: true（ADR-0015）', () => {
     const r = loadConfig(dir, null);
     expect(r.ok).toBe(true);
     if (r.ok) {

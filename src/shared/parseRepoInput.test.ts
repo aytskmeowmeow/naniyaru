@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseRepoInput } from './parse';
 
+// ADR-0032
 describe('parseRepoInput', () => {
   it('owner/name をそのまま返す', () => {
     expect(parseRepoInput('me/app')).toBe('me/app');

@@ -109,6 +109,7 @@ const blocker = (number: number): BlockerView => ({
   place: 'ready',
 });
 
+// ADR-0012
 describe('mergeMemo', () => {
   it('タスク側が空なら Issue のメモをそのまま使う', () => {
     expect(mergeMemo('', 'issue memo')).toBe('issue memo');
@@ -125,6 +126,7 @@ describe('mergeMemo', () => {
   });
 });
 
+// ADR-0004
 describe('validateLinkInput', () => {
   const repos = [REPO, 'me/api'];
   it('config.repos にある owner/repo#n を受ける', () => {
@@ -151,6 +153,7 @@ describe('validateLinkInput', () => {
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.reason).toContain('形式');
   });
+  // ADR-0038
   it('大文字小文字が違っても受け、プロジェクト側の表記に揃える', () => {
     expect(validateLinkInput('ME/API#4', 'issue', repos)).toEqual({
       ok: true,
@@ -168,6 +171,7 @@ describe('validateLinkInput', () => {
   });
 });
 
+// ADR-0006
 describe('computeTaskStage', () => {
   it('Issue も PR もなければ null（計算ステージなし）', () => {
     expect(computeTaskStage(stageInput())).toBeNull();
@@ -259,6 +263,7 @@ describe('computeTaskStage', () => {
     expect(computeTaskStage(stageInput({ issue: ref(1), linkedIssue: closed }))).toBeNull();
   });
 
+  // ADR-0008
   it('紐づけ Issue / PR の状態が取れていなければ unknown', () => {
     expect(computeTaskStage(stageInput({ issue: ref(1) }))).toBe('unknown');
     expect(computeTaskStage(stageInput({ pr: ref(9) }))).toBe('unknown');
@@ -275,12 +280,14 @@ describe('computeTaskStage', () => {
     ).toBe('unknown');
   });
 
+  // ADR-0008
   it('open なのにボード上にない Issue（100 件超）は unknown', () => {
     expect(
       computeTaskStage(stageInput({ issue: ref(1), linkedIssue: linkedIssue(1), issueCard: null })),
     ).toBe('unknown');
   });
 
+  // ADR-0008
   it('PR 一覧の取得に失敗した回は、Issue を紐づけたタスクだけ unknown', () => {
     expect(
       computeTaskStage(
@@ -298,7 +305,9 @@ describe('computeTaskStage', () => {
   });
 });
 
+// ADR-0005
 describe('reconcileStage', () => {
+  // ADR-0008
   it('unknown なら何も変えない', () => {
     expect(reconcileStage({ stage: 'ready', lastComputedStage: 'waiting' }, 'unknown')).toEqual({
       stage: 'ready',
@@ -344,6 +353,7 @@ describe('reconcileStage', () => {
   });
 });
 
+// ADR-0007
 describe('isConflict', () => {
   it('計算ステージが保存済みと違えば矛盾', () => {
     expect(isConflict('ready', 'mergeWait')).toBe(true);
@@ -357,6 +367,7 @@ describe('isConflict', () => {
   });
 });
 
+// ADR-0009
 describe('isCompletable', () => {
   it('Issue が closed なら完了にできる', () => {
     expect(isCompletable({ state: 'CLOSED' }, null)).toBe(true);
@@ -371,6 +382,7 @@ describe('isCompletable', () => {
   });
 });
 
+// ADR-0008, ADR-0010
 describe('planLookups', () => {
   const none = new Set<string>();
   const allRepos = new Set([REPO, 'me/api']);
@@ -473,6 +485,7 @@ describe('stageOf', () => {
   });
 });
 
+// ADR-0005
 describe('isStage', () => {
   it('5 値だけ true', () => {
     expect(isStage('mergeWait')).toBe(true);
@@ -481,6 +494,7 @@ describe('isStage', () => {
   });
 });
 
+// ADR-0034
 describe('stageMismatchMessage', () => {
   const code = ['waiting', 'ready', 'assigned', 'inProgress', 'mergeWait'];
 
@@ -507,12 +521,14 @@ describe('stageMismatchMessage', () => {
   });
 });
 
+// ADR-0001
 describe('buildBoard', () => {
   const emptyMaps = {
     linkedIssues: new Map<string, LinkedIssueView>(),
     linkedPrs: new Map<string, LinkedPrView>(),
   };
 
+  // ADR-0007
   it('Issue を紐づけたタスクは Issue のカードを置き換え、情報を引き継ぐ', () => {
     const issue = issueCard(1, {
       assignees: ['me'],
@@ -571,6 +587,7 @@ describe('buildBoard', () => {
     expect(t?.url).toBe(`https://github.com/${REPO}/issues/99`);
   });
 
+  // ADR-0007, ADR-0008
   it('計算結果が無いタスクは unknown 扱い', () => {
     const cards = buildBoard({
       issueCards: [],
@@ -610,6 +627,7 @@ describe('buildBoard', () => {
     expect(b?.openBlockers[0]?.place).toBe('inProgress');
   });
 
+  // ADR-0009
   it('completable / 状態を持つ', () => {
     const cards = buildBoard({
       issueCards: [],
