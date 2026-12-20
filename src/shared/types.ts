@@ -105,10 +105,19 @@ export interface LinkedIssueView {
 /** 紐づけ入力・変更操作の結果。失敗時は画面に出す理由を持つ */
 export type LinkResult = { ok: true } | { ok: false; reason: string };
 
+/** タスクの関連リンク 1 件。label は空のことがある */
+export interface TaskUrlRecord {
+  id: number;
+  url: string;
+  label: string;
+}
+
 /** タスクカードに載せるタスク固有の情報 */
 export interface TaskView {
   id: number;
   memo: string;
+  /** 関連リンク（追加順） */
+  urls: TaskUrlRecord[];
   issueRef: IssueRef | null;
   /** 状態を取得できていれば値あり */
   issue: LinkedIssueView | null;

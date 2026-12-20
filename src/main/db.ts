@@ -8,9 +8,9 @@ import {
   repoRemovalBlockedReason,
   type ConfigImportPlan,
 } from '../shared/project';
-import { isStage, type TaskRecord, type TaskUrlRecord } from '../shared/task';
-import { MAX_TASK_URLS, parseTaskUrl, parseTaskUrlLabel } from '../shared/taskUrl';
-import type { IssueRef, LinkResult, Stage } from '../shared/types';
+import { isStage, type TaskRecord } from '../shared/task';
+import { MAX_TASK_URLS, parseTaskUrlInput, TASK_URL_LIMIT_REASON } from '../shared/taskUrl';
+import type { IssueRef, LinkResult, Stage, TaskUrlRecord } from '../shared/types';
 
 /**
  * ローカル専用の DB（タスクとプロジェクト）。
@@ -176,6 +176,21 @@ export interface TaskStore {
   /** Issue を紐づける（null で外す） */
   linkIssue(projectId: number, id: number, ref: IssueRef | null): LinkResult;
   linkPr(projectId: number, id: number, ref: IssueRef | null): LinkResult;
+  /**
+   * 関連リンクを足す（受け付け条件と 5 件の上限を確かめる）。
+   * 以下 3 つは、タスクが見つからないときも例外を投げずに { ok: false } を返す
+   */
+  addUrl(projectId: number, taskId: number, url: string, label: string): LinkResult;
+  /** 関連リンクの URL とラベルを置き換える。そのタスクのリンクでなければ { ok: false } */
+  updateUrl(
+    projectId: number,
+    taskId: number,
+    urlId: number,
+    url: string,
+    label: string,
+  ): LinkResult;
+  /** 関連リンクを消す。そのタスクのリンクでなくても { ok: true }（何も消さない） */
+  removeUrl(projectId: number, taskId: number, urlId: number): LinkResult;
   /** 完了にする（行は消さない） */
   complete(projectId: number, id: number): void;
   /** reconcile の結果を書く。stage と last_computed_stage だけを更新する */
@@ -185,18 +200,6 @@ export interface TaskStore {
     stage: Stage,
     lastComputedStage: Stage | null,
   ): void;
-  /** 関連リンクを追加する（最大 5 件、https: のみ） */
-  addUrl(projectId: number, taskId: number, url: string, label: string): LinkResult;
-  /** 関連リンクを更新する */
-  updateUrl(
-    projectId: number,
-    taskId: number,
-    urlId: number,
-    url: string,
-    label: string,
-  ): LinkResult;
-  /** 関連リンクを削除する（タスクが未完了なら urlId が存在しなくても成功） */
-  removeUrl(projectId: number, taskId: number, urlId: number): LinkResult;
 }
 
 interface TaskRow {
@@ -237,6 +240,8 @@ function toRecord(row: TaskRow, urls: TaskUrlRecord[]): TaskRecord | null {
   };
 }
 
+const OPERATION_FAILED = '操作に失敗しました';
+
 /** 一意制約・主キーの違反だけを拾う（外部キー違反などは含めない） */
 function isUniqueViolation(err: unknown): boolean {
   return (
@@ -248,8 +253,6 @@ function isUniqueViolation(err: unknown): boolean {
 
 const ALREADY_LINKED = 'すでに別のタスクに紐づいています';
 const TASK_NOT_FOUND_REASON = 'タスクが見つかりません';
-const URL_NOT_FOUND_REASON = '関連リンクが見つかりません';
-const URL_LIMIT_REASON = `関連リンクは 1 タスクあたり ${MAX_TASK_URLS} 件までです`;
 
 type LinkKind = 'issue' | 'pr';
 
@@ -274,29 +277,8 @@ export function openTaskStore(db: Db): TaskStore {
   const selectOpen = db.prepare<[number], TaskRow>(
     `${TASK_SELECT} WHERE t.project_id = ? AND t.done_at IS NULL ORDER BY t.id`,
   );
-  const selectOpenUrlsByProject = db.prepare<[number], TaskUrlRow>(
-    `SELECT u.id, u.task_id, u.url, u.label
-     FROM task_urls u JOIN tasks t ON t.id = u.task_id
-     WHERE t.project_id = ? AND t.done_at IS NULL
-     ORDER BY u.id`,
-  );
   const selectOne = db.prepare<[number, number], TaskRow>(
     `${TASK_SELECT} WHERE t.id = ? AND t.project_id = ? AND t.done_at IS NULL`,
-  );
-  const selectUrlsByTask = db.prepare<[number], TaskUrlRow>(
-    'SELECT id, task_id, url, label FROM task_urls WHERE task_id = ? ORDER BY id',
-  );
-  const countTaskUrls = db.prepare<[number], { n: number }>(
-    'SELECT COUNT(*) AS n FROM task_urls WHERE task_id = ?',
-  );
-  const insertTaskUrl = db.prepare<[number, string, string, string]>(
-    'INSERT INTO task_urls (task_id, url, label, created_at) VALUES (?, ?, ?, ?)',
-  );
-  const updateTaskUrl = db.prepare<[string, string, number, number]>(
-    'UPDATE task_urls SET url = ?, label = ? WHERE id = ? AND task_id = ?',
-  );
-  const deleteTaskUrl = db.prepare<[number, number]>(
-    'DELETE FROM task_urls WHERE id = ? AND task_id = ?',
   );
   const insert = db.prepare<[number, string, string, string, string]>(
     'INSERT INTO tasks (project_id, title, stage, memo, created_at) VALUES (?, ?, ?, ?, ?)',
@@ -329,15 +311,76 @@ export function openTaskStore(db: Db): TaskStore {
      WHERE id = ? AND project_id = ? AND done_at IS NULL`,
   );
 
+  const selectOpenUrls = db.prepare<[number], TaskUrlRow>(
+    `SELECT u.id, u.task_id, u.url, u.label FROM task_urls u JOIN tasks t ON t.id = u.task_id
+     WHERE t.project_id = ? AND t.done_at IS NULL ORDER BY u.id`,
+  );
+  const selectTaskUrls = db.prepare<[number], TaskUrlRow>(
+    'SELECT id, task_id, url, label FROM task_urls WHERE task_id = ? ORDER BY id',
+  );
+  const countOpenTask = db.prepare<[number, number], { n: number }>(
+    'SELECT COUNT(*) AS n FROM tasks WHERE id = ? AND project_id = ? AND done_at IS NULL',
+  );
+  const countTaskUrls = db.prepare<[number], { n: number }>(
+    'SELECT COUNT(*) AS n FROM task_urls WHERE task_id = ?',
+  );
+  const insertUrl = db.prepare<[number, string, string, string]>(
+    'INSERT INTO task_urls (task_id, url, label, created_at) VALUES (?, ?, ?, ?)',
+  );
+  const updateUrlRow = db.prepare<[string, string, number, number]>(
+    'UPDATE task_urls SET url = ?, label = ? WHERE id = ? AND task_id = ?',
+  );
+  const deleteUrlRow = db.prepare<[number, number]>(
+    'DELETE FROM task_urls WHERE id = ? AND task_id = ?',
+  );
+
+  function toUrlRecord(row: TaskUrlRow): TaskUrlRecord {
+    return { id: row.id, url: row.url, label: row.label };
+  }
+
   function requireTask(projectId: number, id: number): TaskRecord {
     const row = selectOne.get(id, projectId);
-    const urls = row
-      ? selectUrlsByTask.all(id).map((u) => ({ id: u.id, url: u.url, label: u.label }))
-      : [];
-    const rec = row ? toRecord(row, urls) : null;
+    const rec = row ? toRecord(row, selectTaskUrls.all(id).map(toUrlRecord)) : null;
     if (!rec) throw new Error('task not found');
     return rec;
   }
+
+  function isOpenTask(projectId: number, taskId: number): boolean {
+    return (countOpenTask.get(taskId, projectId)?.n ?? 0) > 0;
+  }
+
+  const addUrlTx = db.transaction(
+    (projectId: number, taskId: number, url: string, label: string): LinkResult => {
+      if (!isOpenTask(projectId, taskId)) return { ok: false, reason: OPERATION_FAILED };
+      const parsed = parseTaskUrlInput(url, label);
+      if (!parsed.ok) return { ok: false, reason: parsed.reason };
+      if ((countTaskUrls.get(taskId)?.n ?? 0) >= MAX_TASK_URLS) {
+        return { ok: false, reason: TASK_URL_LIMIT_REASON };
+      }
+      insertUrl.run(taskId, parsed.url, parsed.label, new Date().toISOString());
+      return { ok: true };
+    },
+  );
+
+  const updateUrlTx = db.transaction(
+    (projectId: number, taskId: number, urlId: number, url: string, label: string): LinkResult => {
+      if (!isOpenTask(projectId, taskId)) return { ok: false, reason: OPERATION_FAILED };
+      const parsed = parseTaskUrlInput(url, label);
+      if (!parsed.ok) return { ok: false, reason: parsed.reason };
+      if (updateUrlRow.run(parsed.url, parsed.label, urlId, taskId).changes === 0) {
+        return { ok: false, reason: OPERATION_FAILED };
+      }
+      return { ok: true };
+    },
+  );
+
+  const removeUrlTx = db.transaction(
+    (projectId: number, taskId: number, urlId: number): LinkResult => {
+      if (!isOpenTask(projectId, taskId)) return { ok: false, reason: OPERATION_FAILED };
+      deleteUrlRow.run(urlId, taskId);
+      return { ok: true };
+    },
+  );
 
   // 同じ Issue / PR に付く未完了のタスクの数え直しと書き込みを 1 つのトランザクションで行う
   const linkTx = db.transaction(
@@ -361,51 +404,9 @@ export function openTaskStore(db: Db): TaskStore {
     },
   );
 
-  const addUrlTx = db.transaction(
-    (projectId: number, taskId: number, urlInput: string, labelInput: string): LinkResult => {
-      const checkedUrl = parseTaskUrl(urlInput);
-      if (!checkedUrl.ok) return { ok: false, reason: checkedUrl.reason };
-      const checkedLabel = parseTaskUrlLabel(labelInput);
-      if (!checkedLabel.ok) return { ok: false, reason: checkedLabel.reason };
-      if (!selectOne.get(taskId, projectId)) return { ok: false, reason: TASK_NOT_FOUND_REASON };
-      if ((countTaskUrls.get(taskId)?.n ?? 0) >= MAX_TASK_URLS) {
-        return { ok: false, reason: URL_LIMIT_REASON };
-      }
-      insertTaskUrl.run(taskId, checkedUrl.url, checkedLabel.label, new Date().toISOString());
-      return { ok: true };
-    },
-  );
-
-  const updateUrlTx = db.transaction(
-    (
-      projectId: number,
-      taskId: number,
-      urlId: number,
-      urlInput: string,
-      labelInput: string,
-    ): LinkResult => {
-      const checkedUrl = parseTaskUrl(urlInput);
-      if (!checkedUrl.ok) return { ok: false, reason: checkedUrl.reason };
-      const checkedLabel = parseTaskUrlLabel(labelInput);
-      if (!checkedLabel.ok) return { ok: false, reason: checkedLabel.reason };
-      if (!selectOne.get(taskId, projectId)) return { ok: false, reason: TASK_NOT_FOUND_REASON };
-      const res = updateTaskUrl.run(checkedUrl.url, checkedLabel.label, urlId, taskId);
-      if (res.changes === 0) return { ok: false, reason: URL_NOT_FOUND_REASON };
-      return { ok: true };
-    },
-  );
-
-  const removeUrlTx = db.transaction(
-    (projectId: number, taskId: number, urlId: number): LinkResult => {
-      if (!selectOne.get(taskId, projectId)) return { ok: false, reason: TASK_NOT_FOUND_REASON };
-      deleteTaskUrl.run(urlId, taskId);
-      return { ok: true };
-    },
-  );
-
   return {
     list(projectId: number): TaskRecord[] {
-      const urlsByTask = groupUrlsByTask(selectOpenUrlsByProject.all(projectId));
+      const urlsByTask = groupUrlsByTask(selectOpenUrls.all(projectId));
       const out: TaskRecord[] = [];
       for (const row of selectOpen.all(projectId)) {
         const rec = toRecord(row, urlsByTask.get(row.id) ?? []);
@@ -433,19 +434,6 @@ export function openTaskStore(db: Db): TaskStore {
     linkPr(projectId: number, id: number, ref: IssueRef | null): LinkResult {
       return linkTx(projectId, id, 'pr', ref);
     },
-    complete(projectId: number, id: number): void {
-      if (updateDone.run(new Date().toISOString(), id, projectId).changes === 0) {
-        throw new Error('task not found');
-      }
-    },
-    applyReconcile(
-      projectId: number,
-      id: number,
-      stage: Stage,
-      lastComputedStage: Stage | null,
-    ): void {
-      updateReconcile.run(stage, lastComputedStage, id, projectId);
-    },
     addUrl(projectId: number, taskId: number, url: string, label: string): LinkResult {
       return addUrlTx(projectId, taskId, url, label);
     },
@@ -460,6 +448,19 @@ export function openTaskStore(db: Db): TaskStore {
     },
     removeUrl(projectId: number, taskId: number, urlId: number): LinkResult {
       return removeUrlTx(projectId, taskId, urlId);
+    },
+    complete(projectId: number, id: number): void {
+      if (updateDone.run(new Date().toISOString(), id, projectId).changes === 0) {
+        throw new Error('task not found');
+      }
+    },
+    applyReconcile(
+      projectId: number,
+      id: number,
+      stage: Stage,
+      lastComputedStage: Stage | null,
+    ): void {
+      updateReconcile.run(stage, lastComputedStage, id, projectId);
     },
   };
 }
@@ -611,25 +612,18 @@ export function openCliTaskStore(db: Db): CliTaskStore {
 
   const addUrlTx = db.transaction(
     (projectId: number, taskId: number, urlInput: string, labelInput: string): CliAddUrlResult => {
-      const checkedUrl = parseTaskUrl(urlInput);
-      if (!checkedUrl.ok) return { ok: false, reason: checkedUrl.reason };
-      const checkedLabel = parseTaskUrlLabel(labelInput);
-      if (!checkedLabel.ok) return { ok: false, reason: checkedLabel.reason };
+      const checked = parseTaskUrlInput(urlInput, labelInput);
+      if (!checked.ok) return { ok: false, reason: checked.reason };
       if (!selectOpenTask.get(taskId, projectId)) {
         return { ok: false, reason: TASK_NOT_FOUND_REASON };
       }
       if ((countTaskUrls.get(taskId)?.n ?? 0) >= MAX_TASK_URLS) {
-        return { ok: false, reason: URL_LIMIT_REASON };
+        return { ok: false, reason: TASK_URL_LIMIT_REASON };
       }
-      const res = insertTaskUrl.run(
-        taskId,
-        checkedUrl.url,
-        checkedLabel.label,
-        new Date().toISOString(),
-      );
+      const res = insertTaskUrl.run(taskId, checked.url, checked.label, new Date().toISOString());
       return {
         ok: true,
-        url: { id: Number(res.lastInsertRowid), url: checkedUrl.url, label: checkedLabel.label },
+        url: { id: Number(res.lastInsertRowid), url: checked.url, label: checked.label },
       };
     },
   );

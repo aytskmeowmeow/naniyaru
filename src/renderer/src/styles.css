@@ -261,19 +261,10 @@ button {
   border-top: 1px dashed var(--border);
   padding-top: 6px;
 }
-.memo-add {
-  border: none;
-  background: none;
-  padding: 0;
-  color: var(--muted);
-  cursor: pointer;
-  font-size: 11px;
-}
 .memo-view {
   white-space: pre-wrap;
   word-break: break-word;
   font-size: 12px;
-  cursor: text;
 }
 .memo-input {
   width: 100%;
@@ -293,6 +284,7 @@ button {
 
 .toast {
   position: fixed;
+  z-index: 200;
   bottom: 16px;
   left: 50%;
   transform: translateX(-50%);
@@ -302,9 +294,6 @@ button {
   border-radius: 6px;
 }
 
-.task-title {
-  cursor: text;
-}
 .task-input {
   width: 100%;
   box-sizing: border-box;
@@ -340,6 +329,9 @@ button {
 .task-link-input .task-input {
   flex: 1;
   min-width: 0;
+}
+.task-link-input .memo-error {
+  flex-basis: 100%;
 }
 .link-btn {
   border: none;
@@ -409,4 +401,104 @@ button {
 .settings-danger {
   color: var(--ng);
   border-color: var(--ng);
+}
+
+.card-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.task-urls {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+.task-urls li {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.task-urls a {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 40px 16px;
+  background: rgb(0 0 0 / 45%);
+  overflow-y: auto;
+}
+.modal {
+  width: 100%;
+  max-width: 560px;
+  box-sizing: border-box;
+  background: var(--card);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px 16px 16px;
+}
+.modal:focus {
+  outline: none;
+}
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.modal-head h2 {
+  font-size: 14px;
+  margin: 0;
+}
+.modal-foot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+.editor-section {
+  margin-top: 12px;
+}
+.editor-label {
+  font-size: 11px;
+  color: var(--muted);
+  margin: 0 0 4px;
+  font-weight: normal;
+}
+.task-url-edit-list {
+  list-style: none;
+  margin: 0 0 6px;
+  padding: 0;
+}
+.task-url-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  margin: 3px 0;
+}
+.task-url-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.task-url-inputs {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.task-url-add {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
 }

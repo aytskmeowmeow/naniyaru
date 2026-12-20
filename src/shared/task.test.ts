@@ -442,6 +442,7 @@ describe('isCardMergeable', () => {
     const t = (pr: LinkedPrView | null) => ({
       id: 1,
       memo: '',
+      urls: [],
       issueRef: null,
       issue: null,
       prRef: null,
@@ -514,6 +515,21 @@ describe('buildBoard', () => {
     linkedIssues: new Map<string, LinkedIssueView>(),
     linkedPrs: new Map<string, LinkedPrView>(),
   };
+
+  it('タスクの関連リンクを TaskView.urls にそのまま渡す', () => {
+    const urls = [
+      { id: 1, url: 'https://a.example/', label: 'A' },
+      { id: 2, url: 'https://b.example/', label: '' },
+    ];
+    const cards = buildBoard({
+      issues: [],
+      tasks: [task(7, { urls }), task(8)],
+      ...emptyMaps,
+      computed: new Map(),
+    });
+    expect(cards.find((c) => c.task.id === 7)?.task.urls).toEqual(urls);
+    expect(cards.find((c) => c.task.id === 8)?.task.urls).toEqual([]);
+  });
 
   // ADR-0007
   it('Issue を紐づけたタスクのカードに、Issue の情報（ラベル・担当者・ブロッカー・PR・ゴール・循環・依存の取得元）と aliasKeys が載る', () => {

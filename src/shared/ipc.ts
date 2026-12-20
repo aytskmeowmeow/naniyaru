@@ -21,6 +21,9 @@ export const IPC = {
   tasksLinkIssue: 'tasks:linkIssue',
   tasksLinkPr: 'tasks:linkPr',
   tasksSetMemo: 'tasks:setMemo',
+  tasksAddUrl: 'tasks:addUrl',
+  tasksUpdateUrl: 'tasks:updateUrl',
+  tasksRemoveUrl: 'tasks:removeUrl',
   tasksComplete: 'tasks:complete',
   windowGetContext: 'window:getContext',
   windowContext: 'window:context',
@@ -50,6 +53,10 @@ export interface NaniyaruApi {
   linkTaskIssue(id: number, text: string | null): Promise<LinkResult>;
   linkTaskPr(id: number, text: string | null): Promise<LinkResult>;
   setTaskMemo(id: number, memo: string): Promise<void>;
+  /** 関連リンクの追加・編集・削除。入力の判定や件数の上限の失敗は戻り値で返す */
+  addTaskUrl(id: number, url: string, label: string): Promise<LinkResult>;
+  updateTaskUrl(id: number, urlId: number, url: string, label: string): Promise<LinkResult>;
+  removeTaskUrl(id: number, urlId: number): Promise<LinkResult>;
   completeTask(id: number): Promise<void>;
   /** このウィンドウの文脈（作成画面かボードか） */
   getWindowContext(): Promise<WindowContext>;

@@ -57,7 +57,7 @@ describe('isTaskId', () => {
   });
 });
 
-// ADR-0011
+// ADR-0048
 describe('parseTitle', () => {
   it('trim して返す', () => {
     expect(parseTitle('  やること  ')).toBe('やること');
@@ -139,6 +139,7 @@ describe('remainingLinkSuppressed', () => {
     task: {
       id,
       memo: '',
+      urls: [],
       issueRef: null,
       issue: null,
       prRef: null,
@@ -181,6 +182,7 @@ describe('Issue の紐づけで着手可能になったときの通知の抑止'
     task: {
       id,
       memo: '',
+      urls: [],
       issueRef: null,
       issue: null,
       prRef: null,

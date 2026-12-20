@@ -9,6 +9,7 @@ import type {
   LinkedIssueView,
   LinkedPrView,
   Stage,
+  TaskUrlRecord,
   TaskView,
 } from './types';
 import { STAGES } from './types';
@@ -16,12 +17,7 @@ import { STAGES } from './types';
 /** 個別取得（gh issue view / gh pr view）を 1 回の取得で行う上限（Issue と PR の合計） */
 export const LOOKUP_LIMIT = 30;
 
-/** DB に保存されているタスクの関連リンク 1 件（追加順） */
-export interface TaskUrlRecord {
-  id: number;
-  url: string;
-  label: string;
-}
+export type { TaskUrlRecord } from './types';
 
 /** DB に保存されている未完了タスク 1 件 */
 export interface TaskRecord {
@@ -34,6 +30,7 @@ export interface TaskRecord {
   memo: string;
   issue: IssueRef | null;
   pr: IssueRef | null;
+  /** 関連リンク（追加順） */
   urls: TaskUrlRecord[];
 }
 
@@ -291,6 +288,7 @@ export function buildBoard(input: BuildBoardInput): Card[] {
     const view: TaskView = {
       id: task.id,
       memo: task.memo,
+      urls: task.urls,
       issueRef: task.issue,
       issue: linkedIssue,
       prRef: task.pr,

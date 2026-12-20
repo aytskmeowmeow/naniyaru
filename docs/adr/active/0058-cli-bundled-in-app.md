@@ -1,4 +1,4 @@
-# ADR-0050. CLI は .app にバンドルとラッパーを同梱し、ELECTRON_RUN_AS_NODE=1 で .app 内の Electron バイナリから実行する
+# ADR-0058. CLI は .app にバンドルとラッパーを同梱し、ELECTRON_RUN_AS_NODE=1 で .app 内の Electron バイナリから実行する
 
 - 状態: 有効
 - 決定日: 2026-12-20
