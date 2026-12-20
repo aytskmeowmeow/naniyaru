@@ -4,7 +4,7 @@
 - 決定日: 2026-12-19
 - 出典: docs/db-review「外部キー」、docs/db-review「Issue のメモ」
 - 置き換え元: なし
-- テスト: 未作成。DB を開いた後に `PRAGMA foreign_keys` が 1 であること、`tasks.project_id` に存在しないプロジェクトを入れる・`project_repos` に存在しないプロジェクトを入れる・`task_github_links` / `task_urls` に存在しないタスクを入れる・`archived_tasks.project_id` に存在しないアーカイブ済みプロジェクトを入れる・アーカイブ済みのリンクに存在しないアーカイブ済みタスクを入れると、いずれも外部キー違反になることを確かめる DB のテスト
+- テスト: 既存。`src/main/db.test.ts` の `describe('外部キー（ADR-0035）')`（DB を開いた後に `PRAGMA foreign_keys` が 1、`tasks.project_id` / `project_repos` に存在しないプロジェクト・`task_github_links` / `task_urls` に存在しないタスク・`archived_tasks.project_id` に存在しないアーカイブ済みプロジェクト・アーカイブ済みのリンクに存在しないアーカイブ済みタスクを入れると、いずれも外部キー違反になる）
 
 ## 決定
 

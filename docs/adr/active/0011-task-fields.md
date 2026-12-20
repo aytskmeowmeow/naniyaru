@@ -4,7 +4,7 @@
 - 決定日: 2026-12-18
 - 出典: docs/local-tasks「タスクの項目」（Q7）
 - 置き換え元: なし
-- テスト: 未作成（一部）。`src/shared/taskOps.test.ts` の `describe('parseTitle')`（タイトルは必須で、前後の空白を除き、空・文字列以外・長すぎるものを拒否する）が確かめている。タスクが他の項目を持たないこと（DB の列）を確かめるテストは未作成
+- テスト: 既存。`src/shared/taskOps.test.ts` の `describe('parseTitle')`（タイトルは必須で、前後の空白を除き、空・文字列以外・長すぎるものを拒否する）、`src/main/db.test.ts` の `describe('タスクの項目（ADR-0011）')`（`tasks` の列がタイトル・メモと管理用の列だけで、本文・担当者・ゴールの列が無い）
 
 ## 決定
 

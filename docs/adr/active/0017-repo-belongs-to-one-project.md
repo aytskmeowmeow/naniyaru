@@ -4,7 +4,7 @@
 - 決定日: 2026-12-18
 - 出典: docs/projects「リポジトリの所属（1 repo は 1 project）」
 - 置き換え元: なし
-- テスト: 未作成（一部）。既存: `src/shared/project.test.ts` の `describe('findRepoOwner')`（リポジトリを持つプロジェクトを引ける）。未作成: すでに別のプロジェクトにあるリポジトリを追加すると拒否されることを確かめる DB・main のテスト
+- テスト: 既存。`src/shared/project.test.ts` の `describe('findRepoOwner')`（リポジトリを持つプロジェクトを引ける）、`src/main/db.test.ts` の `describe('リポジトリは 1 つのプロジェクトだけに入る（ADR-0017）')`（別のプロジェクトにあるリポジトリは追加もプロジェクトの作成も拒否する）
 
 ## 決定
 

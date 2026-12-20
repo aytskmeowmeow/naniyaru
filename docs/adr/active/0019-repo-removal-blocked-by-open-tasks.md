@@ -4,7 +4,7 @@
 - 決定日: 2026-12-18
 - 出典: docs/projects「リポジトリの追加・削除」
 - 置き換え元: なし
-- テスト: 未作成（一部）。既存: `src/shared/project.test.ts` の `describe('拒否理由の文言')` の `repoRemovalBlockedReason は件数を含む`（拒否理由に件数が入る）。未作成: そのリポジトリの Issue / PR を紐づけた未完了タスクがあると外せず、紐付けを外す・タスクを完了にすると外せることを確かめる DB・main のテスト
+- テスト: 既存。`src/shared/project.test.ts` の `describe('拒否理由の文言')` の `repoRemovalBlockedReason は件数を含む`（拒否理由に件数が入る）、`src/main/db.test.ts` の `describe('未完了タスクが紐づくリポジトリは外せない（ADR-0019）')`（Issue / PR を紐づけた未完了タスクがあると外せず、紐付けを外す・タスクを完了にすると外せる）
 
 ## 決定
 

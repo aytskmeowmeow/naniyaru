@@ -4,7 +4,7 @@
 - 決定日: 2026-12-18
 - 出典: docs/local-tasks「メモ」（Q8）、「完了」（Q4・R6）
 - 置き換え元: なし
-- テスト: 未作成（一部）。`src/shared/task.test.ts` の `describe('mergeMemo')`（タスク側が空なら Issue のメモを使う、両方あれば Issue のメモを後ろに足す、長さ上限で切り詰めない）が移し方を確かめている。Issue を紐づけたときにメモが移ること、紐付けを外した・完了にしたときにメモがタスクに残り Issue のカードがメモなしで戻ること（DB の読み書き）は未作成
+- テスト: 既存。`src/shared/task.test.ts` の `describe('mergeMemo')`（タスク側が空なら Issue のメモを使う、両方あれば Issue のメモを後ろに足す、長さ上限で切り詰めない）が移し方を、`src/main/db.test.ts` の `describe('メモの移し替え（ADR-0012）')`（Issue を紐づけるとメモがタスクへ移り Issue 側から消える、紐付けを外した・完了にしたときにメモがタスクに残り Issue のメモが戻らない）が DB の読み書きを確かめている
 
 ## 決定
 

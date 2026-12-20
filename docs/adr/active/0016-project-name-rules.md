@@ -4,7 +4,7 @@
 - 決定日: 2026-12-19
 - 出典: docs/projects「プロジェクト名（U9）」（U9・U24）
 - 置き換え元: なし
-- テスト: 未作成（一部）。既存: `src/shared/project.test.ts` の `describe('parseProjectName')`（前後の空白を除く、空は不可、50 文字は通り 51 文字は不可、大文字小文字を変えない）。未作成: 同じ名前のプロジェクトを作れないこと、`Alpha` と `alpha` が別の名前として作れることを確かめる DB のテスト
+- テスト: 既存。`src/shared/project.test.ts` の `describe('parseProjectName')`（前後の空白を除く、空は不可、50 文字は通り 51 文字は不可、大文字小文字を変えない）、`src/main/db.test.ts` の `describe('プロジェクト名（ADR-0016）')`（同じ名前のプロジェクトは作れず名前の変更でも重ねられない、`Alpha` と `alpha` が別の名前として作れる）
 
 ## 決定
 

@@ -4,7 +4,7 @@
 - 決定日: 2026-12-19
 - 出典: docs/db-review「タスクの所属」
 - 置き換え元: なし
-- テスト: 未作成。`tasks.project_id` に NULL を入れると失敗することと、新しい DB・版 1 からの移行後のどちらでも列が NOT NULL であることを確かめる DB のテスト
+- テスト: 既存。`src/main/db.test.ts` の `describe('tasks.project_id は必須（ADR-0036）')`（新しい DB・版 1 からの移行後のどちらでも列が NOT NULL、NULL を入れると失敗する）
 
 ## 決定
 
