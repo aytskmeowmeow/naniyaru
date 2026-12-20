@@ -17,7 +17,7 @@
 | [ADR-0011](0011-task-fields.md) | タスクの項目はタイトル・Issue・PR・メモだけで、本文・担当者・ゴールは持たない | docs/local-tasks「タスクの項目」（Q7） |
 | [ADR-0012](0012-task-memo.md) | タスクは Issue とは別に自分のメモを持ち、Issue を紐づけたときに Issue のメモを移す | docs/local-tasks「メモ」（Q8）、「完了」（Q4・R6） |
 | [ADR-0013](0013-projects-managed-in-app.md) | プロジェクトはアプリ内の画面で作成・編集し、SQLite に保存する | docs/projects「プロジェクトの管理（アプリ内で管理）」 |
-| [ADR-0014](0014-config-repos-initial-import.md) | config.json の `repos` は DB にプロジェクトが無いときだけ取り込み、読み込みに失敗している間はプロジェクトの作成・変更・削除を拒否する | docs/projects「config.json の扱い（U1 / U2）」（U1・U2・U18-4・U29）、docs/projects「既存データの移行」 |
+| [ADR-0014](0014-config-repos-initial-import.md) | config.json の `repos` は DB にプロジェクトが無いときだけ取り込み、読み込みに失敗している間はプロジェクトの作成・変更・削除を拒否する | docs/projects「config.json の扱い（U1 / U2）」（U1・U2・U18-4・U29）、docs/projects「既存データの移行」、docs/adr-db-tests D5 |
 | [ADR-0015](0015-config-global-settings-and-defaults.md) | config.json の他の項目は全プロジェクト共通で、ファイルが無ければ既定値で動き、不正ならエラーにする | docs/projects「config.json の扱い（U1 / U2）」（U1・U2・U22） |
 | [ADR-0016](0016-project-name-rules.md) | プロジェクト名は前後の空白を除いて 1〜50 文字で、重複を許さず、大文字小文字を区別する | docs/projects「プロジェクト名（U9）」（U9・U24） |
 | [ADR-0017](0017-repo-belongs-to-one-project.md) | 1 つのリポジトリは 1 つのプロジェクトにしか入れられない | docs/projects「リポジトリの所属（1 repo は 1 project）」 |
