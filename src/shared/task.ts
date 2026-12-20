@@ -3,6 +3,7 @@ import { decideStage } from './stage';
 import type {
   BlockerView,
   Card,
+  ComputedIssue,
   IssueKey,
   IssueRef,
   LinkedIssueView,
@@ -62,13 +63,6 @@ export function taskKey(id: number): IssueKey {
   return `task:${id}`;
 }
 
-/** Issue のメモをタスクのメモへ合わせる。タスク側が空なら Issue のメモ、両方あれば空行を挟んで後ろに足す */
-export function mergeMemo(taskMemo: string, issueMemo: string): string {
-  if (issueMemo.trim() === '') return taskMemo;
-  if (taskMemo.trim() === '') return issueMemo;
-  return `${taskMemo}\n\n${issueMemo}`;
-}
-
 export type ValidatedLink = { ok: true; ref: IssueRef } | { ok: false; reason: string };
 
 /**
@@ -110,7 +104,7 @@ export interface TaskStageInput {
   /** 紐づけ PR の状態。取得できていなければ null */
   linkedPr: LinkedPrView | null;
   /** 紐づけ Issue がボード上（open 一覧にある）ときのカード */
-  issueCard: Pick<Card, 'openBlockers' | 'labels' | 'assignees' | 'prs'> | null;
+  issueCard: Pick<ComputedIssue, 'openBlockers' | 'labels' | 'assignees' | 'prs'> | null;
   /** その回にどれかのリポジトリで PR 一覧の取得に失敗した */
   prListFailed: boolean;
   inProgressLabel: string;
@@ -246,13 +240,13 @@ export function planLookups(
 
 /** マージ可能（CI 通過・承認済み・コンフリクトなし）な open の PR があるか。紐づけ PR も含める */
 export function isCardMergeable(card: Pick<Card, 'prs' | 'task'>): boolean {
-  const linked = card.task?.pr;
+  const linked = card.task.pr;
   return card.prs.some((p) => p.ready) || (linked?.state === 'OPEN' && linked.ready);
 }
 
 export interface BuildBoardInput {
-  /** computeCards の結果（Issue カード） */
-  issueCards: Card[];
+  /** computeIssues の結果（open の Issue ごとの情報。タスクのカードに載せる） */
+  issues: ComputedIssue[];
   /** 未完了のタスク */
   tasks: TaskRecord[];
   linkedIssues: ReadonlyMap<IssueKey, LinkedIssueView>;
@@ -266,30 +260,25 @@ function stageOrder(s: Stage): number {
 }
 
 /**
- * Issue カードとタスクを 1 つのボードにまとめる。
- * Issue を紐づけたタスクはその Issue のカードを置き換え、Issue 側の情報を引き継ぐ。
+ * タスクのカードだけを並べたボードを作る。タスクになっていない Issue はカードにしない。
+ * Issue を紐づけたタスクのカードには、その Issue の情報（ラベル・担当者・ブロッカー・PR など）を載せる。
  */
 export function buildBoard(input: BuildBoardInput): Card[] {
-  const cardByKey = new Map<IssueKey, Card>();
-  for (const c of input.issueCards) cardByKey.set(c.key, c);
+  const issueByKey = new Map<IssueKey, ComputedIssue>();
+  for (const i of input.issues) issueByKey.set(i.key, i);
 
-  const integratedStage = new Map<IssueKey, Stage>();
-  const taskCards: Card[] = [];
-  const replaced = new Set<IssueKey>();
+  const taskStageByIssue = new Map<IssueKey, Stage>();
+  const cards: Card[] = [];
 
   for (const task of input.tasks) {
     const issueK = task.issue ? issueKey(task.issue.repo, task.issue.number) : null;
     const prK = task.pr ? issueKey(task.pr.repo, task.pr.number) : null;
-    const candidate = issueK ? cardByKey.get(issueK) : undefined;
-    const issueCard = candidate && !replaced.has(candidate.key) ? candidate : null;
+    const issueCard = issueK ? (issueByKey.get(issueK) ?? null) : null;
     const linkedIssue = issueK ? (input.linkedIssues.get(issueK) ?? null) : null;
     const linkedPr = prK ? (input.linkedPrs.get(prK) ?? null) : null;
     const computed = stageOf(input.computed, task.id);
 
-    if (issueCard) {
-      replaced.add(issueCard.key);
-      integratedStage.set(issueCard.key, task.stage);
-    }
+    if (issueCard) taskStageByIssue.set(issueCard.key, task.stage);
 
     const view: TaskView = {
       id: task.id,
@@ -304,9 +293,8 @@ export function buildBoard(input: BuildBoardInput): Card[] {
       completable: isCompletable(linkedIssue, linkedPr),
     };
 
-    taskCards.push({
+    cards.push({
       key: taskKey(task.id),
-      kind: 'task',
       aliasKeys: issueCard ? [issueCard.key] : [],
       task: view,
       repo: task.issue?.repo ?? null,
@@ -330,27 +318,25 @@ export function buildBoard(input: BuildBoardInput): Card[] {
     });
   }
 
-  // 統合した Issue をブロッカー / 待たせているタスクとして出すときの現在位置は、タスクのステージにする
+  // 紐づけた Issue をブロッカー / 待たせているタスクとして出すときの現在位置は、タスクのステージにする
   const relocate = (c: Card): Card => {
-    if (integratedStage.size === 0) return c;
+    if (taskStageByIssue.size === 0) return c;
     const fix = (b: BlockerView): BlockerView => {
-      const s = integratedStage.get(b.key);
+      const s = taskStageByIssue.get(b.key);
       return s ? { ...b, place: s } : b;
     };
     return { ...c, openBlockers: c.openBlockers.map(fix), blocking: c.blocking.map(fix) };
   };
 
-  const cards = [...input.issueCards.filter((c) => !replaced.has(c.key)), ...taskCards].map(
-    relocate,
-  );
-  cards.sort(
+  const placed = cards.map(relocate);
+  placed.sort(
     (a, b) =>
       stageOrder(a.stage) - stageOrder(b.stage) ||
       Number(isCardMergeable(b)) - Number(isCardMergeable(a)) ||
       Number(a.repo === null) - Number(b.repo === null) ||
       (a.repo ?? '').localeCompare(b.repo ?? '') ||
       (a.number ?? 0) - (b.number ?? 0) ||
-      (a.task?.id ?? 0) - (b.task?.id ?? 0),
+      a.task.id - b.task.id,
   );
-  return cards;
+  return placed;
 }

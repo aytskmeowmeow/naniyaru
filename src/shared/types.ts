@@ -124,18 +124,41 @@ export interface TaskView {
   completable: boolean;
 }
 
-export interface Card {
-  /** Issue カードは Issue の key、タスクカードは task:<id> */
+/** 取得結果から計算した open の Issue 1 件の情報。ボードのカードではない（タスクのカードに載せる） */
+export interface ComputedIssue {
   key: IssueKey;
-  kind: 'issue' | 'task';
-  /** 統合した Issue の key など、このカードを指す別名 */
+  repo: string;
+  number: number;
+  title: string;
+  url: string;
+  /** 依存関係と状態から計算したステージ */
+  stage: Stage;
+  labels: string[];
+  assignees: string[];
+  /** 未完了のブロッカー */
+  openBlockers: BlockerView[];
+  /** このIssueが待たせている未完了のIssue */
+  blocking: BlockerView[];
+  prs: PrView[];
+  /** 本文の「## ゴール」セクション */
+  goal: string | null;
+  /** 循環依存に含まれる */
+  inCycle: boolean;
+  depSource: DepSource;
+}
+
+/** ボードのカード。タスク 1 件につき 1 枚 */
+export interface Card {
+  /** task:<id> */
+  key: IssueKey;
+  /** このカードを指す別名（紐づけた Issue が open 一覧にあるとき、その Issue の key） */
   aliasKeys: IssueKey[];
   /** Issue のないタスクは null */
   repo: string | null;
   number: number | null;
   title: string;
   url: string | null;
-  task: TaskView | null;
+  task: TaskView;
   stage: Stage;
   labels: string[];
   assignees: string[];

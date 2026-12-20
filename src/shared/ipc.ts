@@ -14,8 +14,6 @@ export const IPC = {
   boardRefresh: 'board:refresh',
   boardUpdated: 'board:updated',
   boardFocus: 'board:focus',
-  notesGetAll: 'notes:getAll',
-  notesSet: 'notes:set',
   linkOpen: 'link:open',
   tasksCreate: 'tasks:create',
   tasksRename: 'tasks:rename',
@@ -43,8 +41,6 @@ export interface NaniyaruApi {
   onBoardUpdated(listener: (snapshot: BoardSnapshot) => void): () => void;
   /** 通知クリックなどでカードへジャンプする要求 */
   onFocusCard(listener: (key: IssueKey) => void): () => void;
-  getNotes(): Promise<Record<IssueKey, string>>;
-  setNote(repo: string, issueNumber: number, memo: string): Promise<void>;
   /** https のみ。main 側でも検証する */
   openExternal(url: string): Promise<void>;
   createTask(title: string): Promise<void>;

@@ -2,7 +2,7 @@
 
 - 状態: 有効
 - 決定日: 2026-12-20
-- 出典: docs/projects「config.json の扱い（U1 / U2）」（U1・U2・U18-4・U29）、docs/projects「既存データの移行」、docs/adr-db-tests D5
+- 出典: docs/projects「config.json の扱い（U1 / U2）」（U1・U2・U18-4・U29）、docs/projects「既存データの移行」、docs/adr-db-tests D5、docs/tasks-only-board D4（design.md の決定事項）
 - 置き換え元: なし
 - テスト: 未作成（一部）。既存: `src/shared/project.test.ts` の `describe('planConfigImport')`（プロジェクトの有無と取り込み済みかどうかで取り込むかを決める）、`src/main/config.test.ts` の `describe('validateConfig の repos')`（`repos` が無くても通る）、`src/main/db.test.ts` の `describe('config.json の repos の取り込み（ADR-0014）')`（取り込みで「default」という名前のプロジェクトができ、取り込んだ後は読まない）。未作成: 読み込み失敗中にプロジェクトの作成・変更・削除が拒否されることを確かめる main のテスト
 
@@ -20,4 +20,4 @@
 
 ## 影響・制約
 
-- 取り込みは既存のタスクをこのプロジェクトに所属させない。プロジェクト機能より前に作った、どのプロジェクトにも所属しないタスクは、版 2 の移行で消える（ADR-0040）
+- DB を作り直した（ADR-0047）後は、プロジェクトが 0 件なので、取り込みがもう一度働く

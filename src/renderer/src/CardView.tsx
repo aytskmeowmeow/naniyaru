@@ -56,7 +56,7 @@ export function CardView(props: CardViewProps): JSX.Element {
             {card.repo}#{card.number}
           </a>
         ) : (
-          <span className="card-num">{card.task ? 'タスク' : ''}</span>
+          <span className="card-num">タスク</span>
         )}
         {memo !== '' && (
           <span className="memo-icon" title="メモあり">
@@ -64,12 +64,7 @@ export function CardView(props: CardViewProps): JSX.Element {
           </span>
         )}
       </header>
-      {card.task ? (
-        <TaskSection card={card} task={card.task} actions={actions} />
-      ) : (
-        <h3 className="card-title">{card.title}</h3>
-      )}
-
+      <TaskSection card={card} task={card.task} actions={actions} />
       {card.inCycle && (
         <div className="warn">⚠ 循環依存があります。blocked by の関係を見直してください。</div>
       )}

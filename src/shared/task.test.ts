@@ -6,7 +6,6 @@ import {
   isCompletable,
   isConflict,
   isStage,
-  mergeMemo,
   planLookups,
   stageOf,
   reconcileStage,
@@ -15,7 +14,14 @@ import {
   type TaskRecord,
   type TaskStageInput,
 } from './task';
-import type { BlockerView, Card, IssueRef, LinkedIssueView, LinkedPrView, PrView } from './types';
+import type {
+  BlockerView,
+  ComputedIssue,
+  IssueRef,
+  LinkedIssueView,
+  LinkedPrView,
+  PrView,
+} from './types';
 
 const REPO = 'me/app';
 
@@ -52,12 +58,9 @@ function linkedIssue(number: number, over: Partial<LinkedIssueView> = {}): Linke
   };
 }
 
-function issueCard(number: number, over: Partial<Card> = {}): Card {
+function issueCard(number: number, over: Partial<ComputedIssue> = {}): ComputedIssue {
   return {
     key: `${REPO}#${number}`,
-    kind: 'issue',
-    aliasKeys: [],
-    task: null,
     repo: REPO,
     number,
     title: `issue ${number}`,
@@ -107,23 +110,6 @@ const blocker = (number: number): BlockerView => ({
   number,
   title: `b ${number}`,
   place: 'ready',
-});
-
-// ADR-0012
-describe('mergeMemo', () => {
-  it('タスク側が空なら Issue のメモをそのまま使う', () => {
-    expect(mergeMemo('', 'issue memo')).toBe('issue memo');
-    expect(mergeMemo('  \n', 'issue memo')).toBe('issue memo');
-  });
-  it('Issue 側が空ならタスクのメモのまま', () => {
-    expect(mergeMemo('task memo', '')).toBe('task memo');
-  });
-  it('両方あれば空行を挟んで Issue のメモを後ろに足す', () => {
-    expect(mergeMemo('a', 'b')).toBe('a\n\nb');
-  });
-  it('長さ上限を超えても切り詰めない', () => {
-    expect(mergeMemo('a'.repeat(15_000), 'b'.repeat(15_000)).length).toBe(30_002);
-  });
 });
 
 // ADR-0004
@@ -464,7 +450,7 @@ describe('isCardMergeable', () => {
       conflict: false,
       completable: false,
     });
-    expect(isCardMergeable({ prs: [prView(1)], task: null })).toBe(true);
+    expect(isCardMergeable({ prs: [prView(1)], task: t(null) })).toBe(true);
     expect(isCardMergeable({ prs: [], task: t(linkedPr(2)) })).toBe(true);
     expect(
       isCardMergeable({ prs: [], task: t(linkedPr(2, { state: 'MERGED', ready: false })) }),
@@ -521,7 +507,7 @@ describe('stageMismatchMessage', () => {
   });
 });
 
-// ADR-0001
+// ADR-0043
 describe('buildBoard', () => {
   const emptyMaps = {
     linkedIssues: new Map<string, LinkedIssueView>(),
@@ -529,15 +515,19 @@ describe('buildBoard', () => {
   };
 
   // ADR-0007
-  it('Issue を紐づけたタスクは Issue のカードを置き換え、情報を引き継ぐ', () => {
+  it('Issue を紐づけたタスクのカードに、Issue の情報（ラベル・担当者・ブロッカー・PR・ゴール・循環・依存の取得元）と aliasKeys が載る', () => {
     const issue = issueCard(1, {
+      labels: ['bug'],
       assignees: ['me'],
       openBlockers: [blocker(2)],
+      prs: [prView(10)],
       goal: 'goal',
+      inCycle: true,
+      depSource: 'body',
       stage: 'waiting',
     });
     const cards = buildBoard({
-      issueCards: [issue],
+      issues: [issue],
       tasks: [task(7, { issue: ref(1), stage: 'inProgress', title: 'my task' })],
       ...emptyMaps,
       linkedIssues: new Map([[`${REPO}#1`, linkedIssue(1)]]),
@@ -546,130 +536,167 @@ describe('buildBoard', () => {
     expect(cards).toHaveLength(1);
     expect(cards[0]).toMatchObject({
       key: 'task:7',
-      kind: 'task',
       aliasKeys: [`${REPO}#1`],
       repo: REPO,
       number: 1,
       title: 'my task',
       stage: 'inProgress',
+      labels: ['bug'],
       assignees: ['me'],
       goal: 'goal',
+      inCycle: true,
+      depSource: 'body',
     });
     expect(cards[0]?.openBlockers).toHaveLength(1);
-    expect(cards[0]?.task?.conflict).toBe(true);
-    expect(cards[0]?.task?.computedStage).toBe('waiting');
+    expect(cards[0]?.prs.map((p) => p.number)).toEqual([10]);
+    expect(cards[0]?.task.conflict).toBe(true);
+    expect(cards[0]?.task.computedStage).toBe('waiting');
   });
 
-  it('Issue のないタスクは repo / number / url が null の別カードになる', () => {
+  it('タスクになっていない Issue はカードにならない', () => {
     const cards = buildBoard({
-      issueCards: [issueCard(1)],
+      issues: [issueCard(1), issueCard(2)],
+      tasks: [task(7, { issue: ref(1) })],
+      ...emptyMaps,
+      computed: new Map([[7, 'ready']]),
+    });
+    expect(cards.map((c) => c.key)).toEqual(['task:7']);
+  });
+
+  it('Issue のないタスクは repo / number / url が null のカードになり、Issue はカードにならない', () => {
+    const cards = buildBoard({
+      issues: [issueCard(1)],
       tasks: [task(3)],
       ...emptyMaps,
       computed: new Map([[3, null]]),
     });
-    expect(cards).toHaveLength(2);
-    const t = cards.find((c) => c.kind === 'task');
-    expect(t).toMatchObject({ repo: null, number: null, url: null, key: 'task:3' });
-    expect(t?.task?.unknown).toBe(false);
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toMatchObject({ repo: null, number: null, url: null, key: 'task:3' });
+    expect(cards[0]?.task.unknown).toBe(false);
   });
 
-  it('紐づけ Issue がボードに無ければ、Issue カードはそのままでタスクも別に出る', () => {
+  it('紐づけ Issue が open 一覧に無ければ、Issue の情報も aliasKeys も無い', () => {
     const cards = buildBoard({
-      issueCards: [issueCard(1)],
+      issues: [issueCard(1, { labels: ['bug'] })],
       tasks: [task(3, { issue: ref(99) })],
       ...emptyMaps,
       computed: new Map([[3, 'unknown']]),
     });
-    expect(cards).toHaveLength(2);
-    const t = cards.find((c) => c.kind === 'task');
-    expect(t?.task?.unknown).toBe(true);
+    expect(cards).toHaveLength(1);
+    const t = cards[0];
+    expect(t?.task.unknown).toBe(true);
     expect(t?.aliasKeys).toEqual([]);
+    expect(t?.labels).toEqual([]);
+    expect(t?.openBlockers).toEqual([]);
     expect(t?.url).toBe(`https://github.com/${REPO}/issues/99`);
   });
 
   // ADR-0007, ADR-0008
   it('計算結果が無いタスクは unknown 扱い', () => {
     const cards = buildBoard({
-      issueCards: [],
+      issues: [],
       tasks: [task(1)],
       ...emptyMaps,
       computed: new Map(),
     });
-    expect(cards[0]?.task?.unknown).toBe(true);
-    expect(cards[0]?.task?.conflict).toBe(false);
+    expect(cards[0]?.task.unknown).toBe(true);
+    expect(cards[0]?.task.conflict).toBe(false);
   });
 
   it('紐づけ PR が closing PR にも入っていれば prs から除く', () => {
     const cards = buildBoard({
-      issueCards: [issueCard(1, { prs: [prView(9), prView(10)] })],
+      issues: [issueCard(1, { prs: [prView(9), prView(10)] })],
       tasks: [task(1, { issue: ref(1), pr: ref(9) })],
       linkedIssues: new Map([[`${REPO}#1`, linkedIssue(1)]]),
       linkedPrs: new Map([[`${REPO}#9`, linkedPr(9)]]),
       computed: new Map([[1, 'mergeWait']]),
     });
     expect(cards[0]?.prs.map((p) => p.number)).toEqual([10]);
-    expect(cards[0]?.task?.pr?.number).toBe(9);
+    expect(cards[0]?.task.pr?.number).toBe(9);
   });
 
-  it('統合した Issue を他カードのブロッカーとして出すときの現在位置はタスクのステージ', () => {
-    const blockerCard = issueCard(1);
+  it('紐づけた Issue を他のタスクのブロッカーとして出すときの現在位置はタスクのステージ', () => {
+    const blockerIssue = issueCard(1);
     const blocked = issueCard(2, {
       openBlockers: [{ ...blocker(1), place: 'ready' }],
       stage: 'waiting',
     });
     const cards = buildBoard({
-      issueCards: [blockerCard, blocked],
-      tasks: [task(1, { issue: ref(1), stage: 'inProgress' })],
+      issues: [blockerIssue, blocked],
+      tasks: [
+        task(1, { issue: ref(1), stage: 'inProgress' }),
+        task(2, { issue: ref(2), stage: 'waiting' }),
+      ],
       ...emptyMaps,
-      computed: new Map([[1, 'ready']]),
+      computed: new Map([
+        [1, 'ready'],
+        [2, 'waiting'],
+      ]),
     });
     const b = cards.find((c) => c.number === 2);
     expect(b?.openBlockers[0]?.place).toBe('inProgress');
   });
 
+  it('タスクになっていない Issue がブロッカーのときの現在位置は、その Issue の計算ステージのまま', () => {
+    const blocked = issueCard(2, {
+      openBlockers: [{ ...blocker(1), place: 'ready' }],
+      stage: 'waiting',
+    });
+    const cards = buildBoard({
+      issues: [issueCard(1), blocked],
+      tasks: [task(2, { issue: ref(2), stage: 'waiting' })],
+      ...emptyMaps,
+      computed: new Map([[2, 'waiting']]),
+    });
+    expect(cards).toHaveLength(1);
+    expect(cards[0]?.openBlockers[0]?.place).toBe('ready');
+  });
+
   // ADR-0009
   it('completable / 状態を持つ', () => {
     const cards = buildBoard({
-      issueCards: [],
+      issues: [],
       tasks: [task(1, { issue: ref(1) })],
       linkedIssues: new Map([[`${REPO}#1`, linkedIssue(1, { state: 'CLOSED' })]]),
       linkedPrs: new Map(),
       computed: new Map([[1, null]]),
     });
-    expect(cards[0]?.task?.completable).toBe(true);
-    expect(cards[0]?.task?.issue?.state).toBe('CLOSED');
+    expect(cards[0]?.task.completable).toBe(true);
+    expect(cards[0]?.task.issue?.state).toBe('CLOSED');
   });
 
   it('並び順: ステージ → マージ可能 → リポジトリ → 番号。Issue のないタスクは同じ区分の最後で id 順', () => {
     const cards = buildBoard({
-      issueCards: [
+      issues: [
         issueCard(5),
         issueCard(2),
         issueCard(9, { prs: [prView(30)] }),
         issueCard(1, { key: 'me/aaa#1', repo: 'me/aaa' }),
-        issueCard(8, { stage: 'waiting' }),
+        issueCard(8),
       ],
-      tasks: [task(20), task(10), task(11, { stage: 'waiting' })],
+      tasks: [
+        task(1, { issue: ref(5) }),
+        task(2, { issue: ref(2) }),
+        task(3, { issue: ref(9) }),
+        task(4, { issue: ref(1, 'me/aaa') }),
+        task(5, { issue: ref(8), stage: 'waiting' }),
+        task(20),
+        task(10),
+        task(11, { stage: 'waiting' }),
+      ],
       ...emptyMaps,
       computed: new Map(),
     });
     const order = cards.map((c) => c.key);
-    // 待機が先。その中では Issue のあるカードの後ろに Issue のないタスク
-    expect(order.slice(0, 2)).toEqual([`${REPO}#8`, 'task:11']);
+    // 待機が先。その中では Issue のあるタスクの後ろに Issue のないタスク
+    expect(order.slice(0, 2)).toEqual(['task:5', 'task:11']);
     // 着手可能の中: マージ可能 → リポジトリ → 番号 → Issue のないタスク（id 順）
-    expect(order.slice(2)).toEqual([
-      `${REPO}#9`,
-      'me/aaa#1',
-      `${REPO}#2`,
-      `${REPO}#5`,
-      'task:10',
-      'task:20',
-    ]);
+    expect(order.slice(2)).toEqual(['task:3', 'task:4', 'task:2', 'task:1', 'task:10', 'task:20']);
   });
 
   it('紐づけ PR がマージ可能なタスクは、同じステージで先に並ぶ', () => {
     const cards = buildBoard({
-      issueCards: [issueCard(1)],
+      issues: [issueCard(1)],
       tasks: [task(5, { pr: ref(9) })],
       linkedIssues: new Map(),
       linkedPrs: new Map([[`${REPO}#9`, linkedPr(9)]]),

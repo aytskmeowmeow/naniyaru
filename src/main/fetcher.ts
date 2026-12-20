@@ -56,13 +56,17 @@ export interface FetchResult {
   fatal: GhError | null;
   /** どれかのリポジトリで PR 一覧を取得できなかった（Issue 一覧の失敗で PR を捨てた場合を含む） */
   prListFailed: boolean;
+  /**
+   * gh での取得が失敗した（一覧の取得・解釈の失敗、紐づけ Issue / PR の個別取得の失敗）。
+   * 警告（100 件超・本文代用・上限超過）と、別リポジトリのブロッカーの個別取得の失敗は含まない。
+   * 致命的な gh エラーの回は偽（fatal で見る）
+   */
+  fetchFailed: boolean;
   /** 紐づけ Issue / PR の状態。取得できなかったものは入らない（状態不明） */
   linkedIssues: Map<IssueKey, LinkedIssueView>;
   linkedPrs: Map<IssueKey, LinkedPrView>;
   /** 個別取得の上限を超えて取得しなかった件数 */
   lookupOverflow: number;
-  /** Issue 一覧の取得と解釈に成功したリポジトリ（fatal の回は空）。通知抑止の解除に使う */
-  issueRepos: string[];
 }
 
 interface RepoFetch {
@@ -71,6 +75,8 @@ interface RepoFetch {
   prs: PrData[];
   /** PR 一覧を取得して解釈できた */
   prsOk: boolean;
+  /** 一覧の取得または解釈に失敗した（致命的エラーの回は偽） */
+  failed: boolean;
   errors: RepoError[];
   fatal: GhError | null;
 }
@@ -111,18 +117,26 @@ async function fetchRepo(repo: string): Promise<RepoFetch> {
   const errors: RepoError[] = [];
   for (const r of [issueRes, prRes]) {
     if (!r.ok && (r.error.kind === 'not-installed' || r.error.kind === 'not-authenticated')) {
-      return { repo, issues: null, prs: [], prsOk: false, errors: [], fatal: r.error };
+      return {
+        repo,
+        issues: null,
+        prs: [],
+        prsOk: false,
+        failed: false,
+        errors: [],
+        fatal: r.error,
+      };
     }
   }
 
   if (!issueRes.ok) {
     errors.push({ repo, message: `Issue を取得できません: ${issueRes.error.message}` });
-    return { repo, issues: null, prs: [], prsOk: false, errors, fatal: null };
+    return { repo, issues: null, prs: [], prsOk: false, failed: true, errors, fatal: null };
   }
   const rawIssues = parseIssueList(parseJson(issueRes.stdout));
   if (!rawIssues) {
     errors.push({ repo, message: 'Issue 一覧の形式を解釈できませんでした。' });
-    return { repo, issues: null, prs: [], prsOk: false, errors, fatal: null };
+    return { repo, issues: null, prs: [], prsOk: false, failed: true, errors, fatal: null };
   }
   if (rawIssues.length >= ISSUE_LIMIT || deps?.hasNextPage) {
     errors.push({
@@ -133,13 +147,18 @@ async function fetchRepo(repo: string): Promise<RepoFetch> {
 
   let prs: PrData[] = [];
   let prsOk = false;
+  let failed = false;
   if (!prRes.ok) {
     errors.push({ repo, message: `PR を取得できません: ${prRes.error.message}` });
+    failed = true;
   } else {
     const parsed = parsePrList(parseJson(prRes.stdout), repo);
     if (parsed) {
       prs = parsed;
       prsOk = true;
+    } else {
+      errors.push({ repo, message: 'PR 一覧の形式を解釈できませんでした。' });
+      failed = true;
     }
   }
 
@@ -169,7 +188,7 @@ async function fetchRepo(repo: string): Promise<RepoFetch> {
     };
   });
 
-  return { repo, issues, prs, prsOk, errors, fatal: null };
+  return { repo, issues, prs, prsOk, failed, errors, fatal: null };
 }
 
 /**
@@ -228,38 +247,67 @@ async function resolveUnknownStates(issues: IssueData[], fetchedRepos: Set<strin
   );
 }
 
-/** open 一覧に無い紐づけ Issue / PR を gh issue view / gh pr view で個別に取得する */
+/** 同じ repo・同じ文言のエラーを 1 件にまとめる（同じ Issue / PR を複数のタスクが紐づけた場合） */
+function dedupeErrors(errors: readonly RepoError[]): RepoError[] {
+  const seen = new Set<string>();
+  const out: RepoError[] = [];
+  for (const e of errors) {
+    const id = `${e.repo ?? ''}\n${e.message}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    out.push(e);
+  }
+  return out;
+}
+
+/**
+ * open 一覧に無い紐づけ Issue / PR を gh issue view / gh pr view で個別に取得する。
+ * 取得または解釈に失敗したものは、エラー欄に出すエラーとして返す（そのタスクは状態不明になる）
+ */
 async function lookupLinked(
   targets: readonly LookupTarget[],
   linkedIssues: Map<IssueKey, LinkedIssueView>,
   linkedPrs: Map<IssueKey, LinkedPrView>,
-): Promise<void> {
+): Promise<RepoError[]> {
+  const errors: RepoError[] = [];
   await Promise.all(
-    targets.map(async (t) => {
+    targets.map(async (t): Promise<void> => {
       const { repo, number } = t.ref;
       if (!REPO_NAME_RE.test(repo)) return;
       const key = issueKey(repo, number);
-      if (t.kind === 'issue') {
-        const res = await runGh(
-          ['issue', 'view', String(number), '--repo', repo, '--json', 'number,title,state,url'],
-          { ghRepo: repo },
-        );
-        if (!res.ok) return;
-        const view = parseIssueView(parseJson(res.stdout));
-        if (view) linkedIssues.set(key, { repo, number, ...view });
+      const label = t.kind === 'issue' ? 'Issue' : 'PR';
+      const res =
+        t.kind === 'issue'
+          ? await runGh(
+              ['issue', 'view', String(number), '--repo', repo, '--json', 'number,title,state,url'],
+              { ghRepo: repo },
+            )
+          : await runGh(['pr', 'view', String(number), '--repo', repo, '--json', PR_VIEW_FIELDS], {
+              ghRepo: repo,
+            });
+      if (!res.ok) {
+        errors.push({
+          repo,
+          message: `紐づけた ${label} #${number} を取得できません: ${res.error.message}`,
+        });
         return;
       }
-      const res = await runGh(
-        ['pr', 'view', String(number), '--repo', repo, '--json', PR_VIEW_FIELDS],
-        {
-          ghRepo: repo,
-        },
-      );
-      if (!res.ok) return;
+      if (t.kind === 'issue') {
+        const view = parseIssueView(parseJson(res.stdout));
+        if (view) linkedIssues.set(key, { repo, number, ...view });
+        else
+          errors.push({
+            repo,
+            message: `紐づけた Issue #${number} の形式を解釈できませんでした。`,
+          });
+        return;
+      }
       const view = parsePrView(parseJson(res.stdout), repo);
       if (view) linkedPrs.set(key, view);
+      else errors.push({ repo, message: `紐づけた PR #${number} の形式を解釈できませんでした。` });
     }),
   );
+  return dedupeErrors(errors);
 }
 
 /**
@@ -279,10 +327,10 @@ export async function fetchAll(
       errors: [],
       fatal,
       prListFailed: false,
+      fetchFailed: false,
       linkedIssues: new Map(),
       linkedPrs: new Map(),
       lookupOverflow: 0,
-      issueRepos: [],
     };
   }
 
@@ -322,17 +370,17 @@ export async function fetchAll(
     { openIssues, openPrs, issueRepos: fetchedRepos, prRepos },
     LOOKUP_LIMIT,
   );
-  await lookupLinked(plan.targets, linkedIssues, linkedPrs);
+  const lookupErrors = await lookupLinked(plan.targets, linkedIssues, linkedPrs);
 
   return {
     issues,
     prs,
-    errors,
+    errors: [...errors, ...lookupErrors],
     fatal: null,
     prListFailed: results.some((r) => !r.prsOk),
+    fetchFailed: results.some((r) => r.failed) || lookupErrors.length > 0,
     linkedIssues,
     linkedPrs,
     lookupOverflow: plan.overflow,
-    issueRepos: [...fetchedRepos],
   };
 }

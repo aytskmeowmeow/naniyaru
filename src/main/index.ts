@@ -18,7 +18,6 @@ import { IPC } from '../shared/ipc';
 import { isAllowedExternalUrl, issueKey, parseRepoInput, REPO_NAME_RE } from '../shared/parse';
 import {
   dedupeRepos,
-  excludeSuppressedRepos,
   filterByRepos,
   findRepoOwner,
   parseOpenProjectIds,
@@ -29,12 +28,11 @@ import {
   pickStartupWindows,
   projectDeleteBlockedReason,
   projectDeleteConfirmText,
-  remainingSuppressedRepos,
   resolveLastOpenedProject,
   shouldShowProjectsTrayAlert,
   sumReady,
 } from '../shared/project';
-import { computeCards, newlyReady } from '../shared/stage';
+import { computeIssues, newlyReady } from '../shared/stage';
 import {
   buildBoard,
   computeTaskStage,
@@ -43,6 +41,7 @@ import {
   reconcileStage,
   stageMismatchMessage,
   stageOf,
+  taskKey,
   validateLinkInput,
   type ComputedStage,
   type TaskRecord,
@@ -51,12 +50,14 @@ import {
   isTaskId,
   parseTitle,
   readyKeysToSuppress,
+  remainingLinkSuppressed,
   selectBoardComputed,
   type ReadyNoticeOp,
 } from '../shared/taskOps';
 import type {
   BoardSnapshot,
   Card,
+  ComputedIssue,
   IssueKey,
   IssueRef,
   LinkResult,
@@ -73,13 +74,11 @@ import {
   MAX_MEMO_LENGTH,
   openAppStateStore,
   openDatabase,
-  openNotesStore,
   openProjectStore,
   openTaskStore,
   readStageNames,
   type AppStateStore,
   type Db,
-  type NotesStore,
   type ProjectRecord,
   type ProjectStore,
   type TaskStore,
@@ -109,8 +108,8 @@ interface ProjectRuntime {
   refreshing: Promise<RefreshOutcome> | null;
   /** 取得中に紐付けが変わったとき、今の取得が終わった後にもう 1 回取得する */
   refreshQueued: boolean;
-  /** 追加したばかりで、次に Issue 一覧の取得に成功するまで「着手可能」を通知しないリポジトリ */
-  suppressRepos: Set<string>;
+  /** Issue を紐づけたタスクのうち、計算ステージが決まるまで「着手可能」を通知しないもの（ADR-0045） */
+  linkSuppressKeys: Set<IssueKey>;
 }
 
 /** 1 プロジェクトの取得の結果。fatal なら全体の取得をそこで止める */
@@ -120,7 +119,6 @@ let tray: Tray | null = null;
 let trayMenu: Menu | null = null;
 let updater: UpdateController | null = null;
 let db: Db | null = null;
-let notes: NotesStore | null = null;
 let taskStore: TaskStore | null = null;
 let projectStore: ProjectStore | null = null;
 let appState: AppStateStore | null = null;
@@ -147,14 +145,14 @@ const windows = new WindowManager({
   onBoardFocused: (projectId) => saveLastOpened(projectId),
 });
 
-function newRuntime(suppressRepos: readonly string[] = []): ProjectRuntime {
+function newRuntime(): ProjectRuntime {
   return {
     lastFetch: null,
     prevReadyKeys: null,
     snapshot: { cards: [], errors: [], fetchedAt: null, loading: true },
     refreshing: null,
     refreshQueued: false,
-    suppressRepos: new Set(suppressRepos),
+    linkSuppressKeys: new Set(),
   };
 }
 
@@ -210,8 +208,12 @@ function updateTrayTitle(): void {
   if (!tray) return;
   const snapshots = [...runtimes.values()].map((rt) => rt.snapshot);
   const ready = sumReady(snapshots);
+  // 致命的な gh エラーと config.json の読み込みエラーは globalError に入り、取得の失敗として数える
   const hasError = shouldShowProjectsTrayAlert(
-    snapshots.map((s) => ({ errorCount: s.errors.length, cards: s.cards })),
+    [...runtimes.values()].map((rt) => ({
+      fetchFailed: globalError !== null || (rt.lastFetch?.fetchFailed ?? false),
+      cards: rt.snapshot.cards,
+    })),
     (globalError ? 1 : 0) + persistentErrors.length,
   );
   tray.setTitle(hasError ? '着手 !' : `着手 ${ready}`);
@@ -235,12 +237,12 @@ function viewFetch(result: FetchResult | null, repos: readonly string[]): FetchR
 function computeStages(
   records: readonly TaskRecord[],
   result: FetchResult | null,
-): { issueCards: Card[]; computed: Map<number, ComputedStage> } {
+): { issues: ComputedIssue[]; computed: Map<number, ComputedStage> } {
   const inProgressLabel = config?.labels.inProgress ?? '';
-  const issueCards = result
-    ? computeCards({ issues: result.issues, prs: result.prs, inProgressLabel })
+  const issues = result
+    ? computeIssues({ issues: result.issues, prs: result.prs, inProgressLabel })
     : [];
-  const cardByKey = new Map<IssueKey, Card>(issueCards.map((c) => [c.key, c]));
+  const issueByKey = new Map<IssueKey, ComputedIssue>(issues.map((i) => [i.key, i]));
   const computed = new Map<number, ComputedStage>();
   for (const t of records) {
     const issueK = t.issue ? issueKey(t.issue.repo, t.issue.number) : null;
@@ -252,13 +254,13 @@ function computeStages(
         pr: t.pr,
         linkedIssue: issueK ? (result?.linkedIssues.get(issueK) ?? null) : null,
         linkedPr: prK ? (result?.linkedPrs.get(prK) ?? null) : null,
-        issueCard: issueK ? (cardByKey.get(issueK) ?? null) : null,
+        issueCard: issueK ? (issueByKey.get(issueK) ?? null) : null,
         prListFailed: result?.prListFailed ?? false,
         inProgressLabel,
       }),
     );
   }
-  return { issueCards, computed };
+  return { issues, computed };
 }
 
 /** 最後に成功した取得結果と DB の最新のタスクから、カードとエラー欄を組み立てる（reconcile はしない） */
@@ -268,13 +270,13 @@ function composeBoard(projectId: number): { cards: Card[]; errors: RepoError[] }
   if (!rt || !project) return { cards: [], errors: [] };
   const records = taskStore?.list(projectId) ?? [];
   const result = viewFetch(rt.lastFetch, project.repos);
-  // 致命的エラーの回は、Issue カードは前回の結果のまま、タスクの紐づけは全部状態不明にする
-  const { issueCards, computed: fetchedComputed } = computeStages(records, result);
+  // 致命的エラーの回は、Issue の情報は前回の結果のまま、タスクの紐づけは全部状態不明にする
+  const { issues, computed: fetchedComputed } = computeStages(records, result);
   const fatalRound = globalError !== null;
   const computed = selectBoardComputed(fatalRound, records, fetchedComputed);
   const cards = markOffBoardBlockers(
     buildBoard({
-      issueCards,
+      issues,
       tasks: records,
       linkedIssues: fatalRound ? new Map() : (result?.linkedIssues ?? new Map()),
       linkedPrs: fatalRound ? new Map() : (result?.linkedPrs ?? new Map()),
@@ -370,7 +372,6 @@ function refreshAll(): Promise<void> {
 async function doRefreshProject(projectId: number, rt: ProjectRuntime): Promise<RefreshOutcome> {
   const project = projectStore?.get(projectId);
   if (!config || !taskStore || !project) return 'skipped';
-  // 回の開始時に渡すリポジトリを控え、完了時に通知抑止の解除に使う
   const repos = project.repos;
   setProjectSnapshot(projectId, { ...rt.snapshot, loading: true });
   const result = await fetchAll(repos, taskStore.list(projectId));
@@ -391,11 +392,12 @@ async function doRefreshProject(projectId: number, rt: ProjectRuntime): Promise<
   // await の後は同期処理だけで、DB から読み直して reconcile する（取得中の手動変更を上書きしない）
   reconcileTasks(projectId, filterFetch(result, projectStore?.get(projectId)?.repos ?? repos));
   const { cards, errors } = composeBoard(projectId);
-  // 追加したばかりのリポジトリのカードは通知候補から除く。prevReadyKeys は全カードから作る
-  const candidates = excludeSuppressedRepos(cards, rt.suppressRepos);
-  notifyNewlyReady(projectId, newlyReady(rt.prevReadyKeys, candidates));
+  // Issue を紐づけたタスクは、計算ステージが決まるまで通知しない（ADR-0045）。prevReadyKeys は全カードから作る
+  const notified =
+    rt.prevReadyKeys === null ? null : new Set([...rt.prevReadyKeys, ...rt.linkSuppressKeys]);
+  notifyNewlyReady(projectId, newlyReady(notified, cards));
   rt.prevReadyKeys = new Set(cards.filter((c) => c.stage === 'ready').map((c) => c.key));
-  rt.suppressRepos = remainingSuppressedRepos(rt.suppressRepos, repos, result.issueRepos);
+  rt.linkSuppressKeys = remainingLinkSuppressed(rt.linkSuppressKeys, cards);
   setProjectSnapshot(projectId, {
     cards,
     errors,
@@ -637,25 +639,6 @@ function registerIpc(): void {
   ipcMain.handle(IPC.boardRefresh, async (event) => {
     await refreshProject(windows.requireBoardSender(event));
   });
-  ipcMain.handle(IPC.notesGetAll, (event) => {
-    windows.requireBoardSender(event);
-    return notes?.getAll() ?? {};
-  });
-  ipcMain.handle(IPC.notesSet, (event, repo: unknown, issueNumber: unknown, memo: unknown) => {
-    windows.requireBoardSender(event);
-    if (
-      typeof repo !== 'string' ||
-      !REPO_NAME_RE.test(repo) ||
-      typeof issueNumber !== 'number' ||
-      !Number.isSafeInteger(issueNumber) ||
-      issueNumber <= 0 ||
-      typeof memo !== 'string' ||
-      memo.length > MAX_MEMO_LENGTH
-    ) {
-      throw new Error('invalid note');
-    }
-    notes?.set(repo, issueNumber, memo);
-  });
   ipcMain.handle(IPC.linkOpen, async (event, url: unknown) => {
     windows.requireKnownSender(event);
     if (typeof url !== 'string' || !isAllowedExternalUrl(url)) throw new Error('https only');
@@ -714,13 +697,12 @@ function linkTask(projectId: number, kind: 'issue' | 'pr', id: unknown, text: un
     if (!checked.ok) return { ok: false, reason: checked.reason };
     ref = checked.ref;
   }
-  // Issue の紐付けを外すとき、その Issue のカードが「着手可能」で戻っても通知しない
-  if (kind === 'issue' && ref === null) {
-    suppressReadyNotice(projectId, { kind: 'unlinkIssue', issue: task.issue });
-  }
   const result =
     kind === 'issue' ? store.linkIssue(projectId, id, ref) : store.linkPr(projectId, id, ref);
   if (result.ok) {
+    // Issue を付ける・付け替えるときは、自分の操作で着手可能になっても通知しない（ADR-0045）
+    if (kind === 'issue' && ref !== null)
+      runtimes.get(projectId)?.linkSuppressKeys.add(taskKey(id));
     publishProject(projectId);
     requestRefresh(projectId);
   }
@@ -765,10 +747,7 @@ function registerTaskIpc(): void {
   ipcMain.handle(IPC.tasksComplete, (event, id: unknown) => {
     const projectId = windows.requireBoardSender(event);
     if (!isTaskId(id)) throw new Error('invalid id');
-    const task = currentTask(projectId, id);
-    if (!task) throw new Error('task not found');
-    // 完了で Issue のカードが「着手可能」で戻っても通知しない
-    suppressReadyNotice(projectId, { kind: 'complete', issue: task.issue });
+    if (!currentTask(projectId, id)) throw new Error('task not found');
     requireTaskStore().complete(projectId, id);
     publishProject(projectId);
   });
@@ -854,8 +833,7 @@ async function createProject(
   const created = requireProjectStore().create(name, unique);
   if (!created.ok) return created;
 
-  // 作成時に入れたリポジトリも、追加と同じく次の取得まで「着手可能」を通知しない
-  runtimes.set(created.id, newRuntime(unique));
+  runtimes.set(created.id, newRuntime());
   windows.attachCreateToProject(win, created.id, name);
   saveLastOpened(created.id);
   win.webContents.send(
@@ -885,7 +863,6 @@ async function addRepo(projectId: number, textInput: unknown): Promise<ProjectOp
   // gh の await の間に他から入った場合は、ProjectStore のトランザクション内の再確認で拒否される
   const result = requireProjectStore().addRepo(projectId, check.nameWithOwner);
   if (!result.ok) return result;
-  runtimes.get(projectId)?.suppressRepos.add(check.nameWithOwner);
   publishProject(projectId);
   requestRefresh(projectId);
   return { ok: true };
@@ -965,9 +942,6 @@ function registerProjectIpc(): void {
     if (blocked) return { ok: false, reason: blocked };
     const result = requireProjectStore().removeRepo(projectId, repo);
     if (!result.ok) return result;
-    // 外したリポジトリは通知抑止の対象からも外す
-    const rt = runtimes.get(projectId);
-    if (rt) rt.suppressRepos = remainingSuppressedRepos(rt.suppressRepos, [repo], [repo]);
     // 外したリポジトリのカードは、次の取得を待たずにボードから消す
     publishProject(projectId);
     requestRefresh(projectId);
@@ -1092,7 +1066,6 @@ void waitForPreviousInstance().then(() => {
       app.quit();
       return;
     }
-    notes = openNotesStore(db);
     taskStore = openTaskStore(db);
     projectStore = openProjectStore(db);
     appState = openAppStateStore(db);

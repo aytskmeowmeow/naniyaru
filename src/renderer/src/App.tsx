@@ -13,7 +13,6 @@ export function App({ projectName }: { projectName: string }): JSX.Element {
   const [settingsOpen, setSettingsOpen] = useState(false);
   // 新しく開いたウィンドウで、最初のボードを受け取った後にジャンプするカード
   const pendingFocus = useRef<IssueKey | null>(null);
-  const [notes, setNotes] = useState<Record<IssueKey, string>>({});
   const [highlight, setHighlight] = useState<IssueKey | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -25,7 +24,6 @@ export function App({ projectName }: { projectName: string }): JSX.Element {
       pendingFocus.current = await window.naniyaru.takePendingFocus();
       setBoard(b);
     });
-    void window.naniyaru.getNotes().then(setNotes);
     return window.naniyaru.onBoardUpdated(setBoard);
   }, []);
 
@@ -78,25 +76,14 @@ export function App({ projectName }: { projectName: string }): JSX.Element {
   }, []);
 
   const saveMemo = useCallback(async (card: Card, memo: string): Promise<void> => {
-    if (card.task) {
-      await window.naniyaru.setTaskMemo(card.task.id, memo);
-      return;
-    }
-    if (card.repo === null || card.number === null) return;
-    await window.naniyaru.setNote(card.repo, card.number, memo);
-    setNotes(await window.naniyaru.getNotes());
+    await window.naniyaru.setTaskMemo(card.task.id, memo);
   }, []);
 
-  // Issue を紐づけると Issue のメモがタスクへ移って消えるので、メモを取り直す
   const actions = useMemo<TaskActions>(
     () => ({
       rename: (id, title) => window.naniyaru.renameTask(id, title),
       setStage: (id, stage) => window.naniyaru.setTaskStage(id, stage),
-      linkIssue: async (id, text) => {
-        const r = await window.naniyaru.linkTaskIssue(id, text);
-        setNotes(await window.naniyaru.getNotes());
-        return r;
-      },
+      linkIssue: (id, text) => window.naniyaru.linkTaskIssue(id, text),
       linkPr: (id, text) => window.naniyaru.linkTaskPr(id, text),
       complete: (id) => window.naniyaru.completeTask(id),
     }),
@@ -183,7 +170,7 @@ export function App({ projectName }: { projectName: string }): JSX.Element {
                   <CardView
                     key={card.key}
                     card={card}
-                    memo={card.task ? card.task.memo : (notes[card.key] ?? '')}
+                    memo={card.task.memo}
                     highlighted={
                       highlight !== null &&
                       (highlight === card.key || card.aliasKeys.includes(highlight))

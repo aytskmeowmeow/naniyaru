@@ -1,18 +1,17 @@
 # ADR-0037. タスクのリンクは、GitHub のリンクと表示するだけのリンクを別のテーブルで持つ
 
 - 状態: 有効
-- 決定日: 2026-12-19
-- 出典: docs/db-review「リンク用のテーブル」
+- 決定日: 2026-12-20
+- 出典: docs/db-review「リンク用のテーブル」、docs/tasks-only-board D2・D3・D10（design.md の決定事項）
 - 置き換え元: なし
-- テスト: 既存。`src/main/db.test.ts` の `describe('リンク用のテーブル（ADR-0037）')`（版 1 の `tasks` / `archived_tasks` の Issue / PR の 4 列の中身が移行でリンク用のテーブルに写り 4 列が残らない、移行後のタスクの一覧で Issue / PR が `repo` と `number` で取れる、`(task_id, kind)` の重複が拒否され `task_urls` は 1 タスクに複数入る、アーカイブ側にも同じ形のテーブルがある）。`describe('1 タスクの Issue・PR は種類ごとに 0〜1 件（ADR-0002）')` も、紐づけたリンクがタスクの一覧で取れることを確かめている
+- テスト: 既存。`src/main/db.test.ts` の `describe('リンク用のテーブル（ADR-0037）')`（`tasks` に Issue / PR の列が無く、紐づけたリンクがタスクの一覧で `repo` と `number` で取れる、`(task_id, kind)` の重複が拒否され `task_urls` は 1 タスクに複数入る、アーカイブ側にも同じ形のテーブルがある）。`describe('1 タスクの Issue・PR は種類ごとに 0〜1 件（ADR-0002）')` も、紐づけたリンクがタスクの一覧で取れることを確かめている
 
 ## 決定
 
-- `tasks` の `issue_repo` / `issue_number` / `pr_repo` / `pr_number` をやめ、リンクを 2 つのテーブルで持つ
-  - `task_github_links(task_id, kind 'issue' / 'pr', repo, number)`: ステージの計算・カードの統合・メモの移動・「完了にできます」に使う GitHub の Issue / PR
+- `tasks` には Issue / PR の列を持たず、リンクを 2 つのテーブルで持つ
+  - `task_github_links(task_id, kind 'issue' / 'pr', repo, number)`: ステージの計算・カードに載せる Issue の情報・「完了にできます」に使う GitHub の Issue / PR
   - `task_urls(task_id, url, 表示名)`: Notion など、表示するだけのリンク
 - アーカイブ用に、リンクを保管するテーブルも作る
-- 既存の 4 列の中身は `task_github_links` へ移し、アプリはこれまでどおり動く
 - 件数の制約（1 タスクに Issue / PR はそれぞれ 0〜1 件、1 つの Issue / PR に未完了のタスクは 1 件まで）は ADR-0002・ADR-0003 に従う
 
 ## 理由
@@ -24,3 +23,4 @@
 ## 影響・制約
 
 - Notion などのリンクを追加・表示する画面は、この決定の範囲に含まれない（DB の構造だけを決めている）
+- 以前の 4 列から `task_github_links` へ移す移行は、DB の作り直し（ADR-0047）で無くなった

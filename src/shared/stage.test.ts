@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { computeCards, findCycleNodes, newlyReady } from './stage';
-import type { Card, DepRef, IssueData, PrData } from './types';
+import { computeIssues, findCycleNodes, newlyReady } from './stage';
+import type { Card, ComputedIssue, DepRef, IssueData, PrData } from './types';
 
 const REPO = 'me/app';
 
@@ -39,7 +39,7 @@ function pr(number: number, closes: number[], over: Partial<PrData> = {}): PrDat
   };
 }
 
-function byNumber(cards: Card[], n: number): Card {
+function byNumber(cards: ComputedIssue[], n: number): ComputedIssue {
   const c = cards.find((x) => x.number === n);
   if (!c) throw new Error(`card ${n} not found`);
   return c;
@@ -48,24 +48,24 @@ function byNumber(cards: Card[], n: number): Card {
 const base = { inProgressLabel: 'in progress', prs: [] };
 
 // ADR-0006
-describe('computeCards: ステージ判定', () => {
+describe('computeIssues: ステージ判定', () => {
   it('ブロッカー・担当者・ラベルなしは着手可能', () => {
-    const cards = computeCards({ ...base, issues: [issue(1)] });
+    const cards = computeIssues({ ...base, issues: [issue(1)] });
     expect(byNumber(cards, 1).stage).toBe('ready');
   });
 
   it('担当者ありでラベルなしは Ready(担当者あり)', () => {
-    const cards = computeCards({ ...base, issues: [issue(1, { assignees: ['me'] })] });
+    const cards = computeIssues({ ...base, issues: [issue(1, { assignees: ['me'] })] });
     expect(byNumber(cards, 1).stage).toBe('assigned');
   });
 
   it('inProgress ラベルありは作業中', () => {
-    const cards = computeCards({ ...base, issues: [issue(1, { labels: ['in progress'] })] });
+    const cards = computeIssues({ ...base, issues: [issue(1, { labels: ['in progress'] })] });
     expect(byNumber(cards, 1).stage).toBe('inProgress');
   });
 
   it('紐づく PR があればマージ待ち（作業中ラベルより優先）', () => {
-    const cards = computeCards({
+    const cards = computeIssues({
       ...base,
       issues: [issue(1, { labels: ['in progress'] })],
       prs: [pr(10, [1])],
@@ -75,7 +75,7 @@ describe('computeCards: ステージ判定', () => {
   });
 
   it('open のブロッカーが残っていれば PR があっても待機', () => {
-    const cards = computeCards({
+    const cards = computeIssues({
       ...base,
       issues: [issue(1, { blockedBy: [dep(2, 'OPEN')] }), issue(2)],
       prs: [pr(10, [1])],
@@ -87,7 +87,7 @@ describe('computeCards: ステージ判定', () => {
   });
 
   it('ブロッカーがすべて closed なら着手可能に移る', () => {
-    const cards = computeCards({
+    const cards = computeIssues({
       ...base,
       issues: [issue(1, { blockedBy: [dep(2, 'CLOSED'), dep(3, 'CLOSED')] })],
     });
@@ -97,7 +97,7 @@ describe('computeCards: ステージ判定', () => {
   });
 
   it('一部だけ closed なら待機のまま', () => {
-    const cards = computeCards({
+    const cards = computeIssues({
       ...base,
       issues: [issue(1, { blockedBy: [dep(2, 'CLOSED'), dep(3, 'OPEN')] }), issue(3)],
     });
@@ -106,7 +106,7 @@ describe('computeCards: ステージ判定', () => {
   });
 
   it('ボード上にある Issue は依存ノードの状態が古くても open とみなす', () => {
-    const cards = computeCards({
+    const cards = computeIssues({
       ...base,
       issues: [issue(1, { blockedBy: [dep(2, 'CLOSED')] }), issue(2)],
     });
@@ -114,22 +114,22 @@ describe('computeCards: ステージ判定', () => {
   });
 
   it('状態不明のブロッカーは未完了扱い（安全側）', () => {
-    const cards = computeCards({ ...base, issues: [issue(1, { blockedBy: [dep(9, null)] })] });
+    const cards = computeIssues({ ...base, issues: [issue(1, { blockedBy: [dep(9, null)] })] });
     const c = byNumber(cards, 1);
     expect(c.stage).toBe('waiting');
     expect(c.openBlockers[0]?.place).toBe('unknown');
   });
 
   it('closed の Issue はカードにしない', () => {
-    const cards = computeCards({ ...base, issues: [issue(1, { state: 'CLOSED' })] });
+    const cards = computeIssues({ ...base, issues: [issue(1, { state: 'CLOSED' })] });
     expect(cards).toEqual([]);
   });
 });
 
-describe('computeCards: 別リポジトリ', () => {
+describe('computeIssues: 別リポジトリ', () => {
   // ADR-0030
   it('ボード外の別リポジトリのブロッカーは external として表示', () => {
-    const cards = computeCards({
+    const cards = computeIssues({
       ...base,
       issues: [issue(1, { blockedBy: [dep(5, 'OPEN', 'other/lib')] })],
     });
@@ -143,7 +143,7 @@ describe('computeCards: 別リポジトリ', () => {
   });
 
   it('別リポジトリのブロッカーが closed なら着手可能', () => {
-    const cards = computeCards({
+    const cards = computeIssues({
       ...base,
       issues: [issue(1, { blockedBy: [dep(5, 'CLOSED', 'other/lib')] })],
     });
@@ -151,7 +151,7 @@ describe('computeCards: 別リポジトリ', () => {
   });
 
   it('ボード上の別リポジトリの Issue はそのステージを表示', () => {
-    const cards = computeCards({
+    const cards = computeIssues({
       ...base,
       issues: [
         issue(1, { blockedBy: [dep(5, 'OPEN', 'other/lib')] }),
@@ -162,9 +162,9 @@ describe('computeCards: 別リポジトリ', () => {
   });
 });
 
-describe('computeCards: 逆方向の参照', () => {
+describe('computeIssues: 逆方向の参照', () => {
   it('ブロッカー側に待たせているタスクを表示（ボード内とボード外の blocking を合算）', () => {
-    const cards = computeCards({
+    const cards = computeIssues({
       ...base,
       issues: [
         issue(1, { blockedBy: [dep(3, 'OPEN')] }),
@@ -179,9 +179,9 @@ describe('computeCards: 逆方向の参照', () => {
   });
 });
 
-describe('computeCards: 循環依存', () => {
+describe('computeIssues: 循環依存', () => {
   it('2 ノードの循環を検出し、停止する', () => {
-    const cards = computeCards({
+    const cards = computeIssues({
       ...base,
       issues: [
         issue(1, { blockedBy: [dep(2, 'OPEN')] }),
@@ -196,12 +196,12 @@ describe('computeCards: 循環依存', () => {
   });
 
   it('自己参照も循環として扱う', () => {
-    const cards = computeCards({ ...base, issues: [issue(1, { blockedBy: [dep(1, 'OPEN')] })] });
+    const cards = computeIssues({ ...base, issues: [issue(1, { blockedBy: [dep(1, 'OPEN')] })] });
     expect(byNumber(cards, 1).inCycle).toBe(true);
   });
 
   it('別リポジトリをまたぐ 3 ノードの循環', () => {
-    const cards = computeCards({
+    const cards = computeIssues({
       ...base,
       issues: [
         issue(1, { blockedBy: [dep(2, 'OPEN', 'other/lib')] }),
@@ -213,7 +213,7 @@ describe('computeCards: 循環依存', () => {
   });
 
   it('closed のブロッカーを経由する場合は循環にしない', () => {
-    const cards = computeCards({
+    const cards = computeIssues({
       ...base,
       issues: [
         issue(1, { blockedBy: [dep(2, 'CLOSED')] }),
@@ -242,9 +242,9 @@ describe('findCycleNodes', () => {
   });
 });
 
-describe('computeCards: マージ待ちの並び', () => {
+describe('computeIssues: マージ待ちの並び', () => {
   it('マージ可能なものを上に並べる', () => {
-    const cards = computeCards({
+    const cards = computeIssues({
       ...base,
       issues: [issue(1), issue(2), issue(3)],
       prs: [pr(11, [1], { ci: 'FAILURE' }), pr(12, [2]), pr(13, [3], { mergeable: 'CONFLICTING' })],
@@ -254,7 +254,7 @@ describe('computeCards: マージ待ちの並び', () => {
   });
 
   it('承認なし・CI 未完了はマージ可能ではない', () => {
-    const cards = computeCards({
+    const cards = computeIssues({
       ...base,
       issues: [issue(1), issue(2)],
       prs: [pr(11, [1], { review: 'REVIEW_REQUIRED' }), pr(12, [2], { ci: 'PENDING' })],
@@ -263,17 +263,45 @@ describe('computeCards: マージ待ちの並び', () => {
   });
 });
 
+function taskCard(id: number, stage: Card['stage']): Card {
+  return {
+    key: `task:${id}`,
+    aliasKeys: [],
+    task: {
+      id,
+      memo: '',
+      issueRef: null,
+      issue: null,
+      prRef: null,
+      pr: null,
+      unknown: false,
+      computedStage: null,
+      conflict: false,
+      completable: false,
+    },
+    repo: null,
+    number: null,
+    title: `task ${id}`,
+    url: null,
+    stage,
+    labels: [],
+    assignees: [],
+    openBlockers: [],
+    blocking: [],
+    prs: [],
+    goal: null,
+    inCycle: false,
+    depSource: 'github',
+  };
+}
+
 describe('newlyReady', () => {
   it('初回は通知しない', () => {
-    const cards = computeCards({ ...base, issues: [issue(1)] });
-    expect(newlyReady(null, cards)).toEqual([]);
+    expect(newlyReady(null, [taskCard(1, 'ready')])).toEqual([]);
   });
 
   it('前回に無かった着手可能だけを返す', () => {
-    const cards = computeCards({
-      ...base,
-      issues: [issue(1), issue(2), issue(3, { assignees: ['me'] })],
-    });
-    expect(newlyReady(new Set(['me/app#1']), cards).map((c) => c.number)).toEqual([2]);
+    const cards = [taskCard(1, 'ready'), taskCard(2, 'ready'), taskCard(3, 'assigned')];
+    expect(newlyReady(new Set(['task:1']), cards).map((c) => c.key)).toEqual(['task:2']);
   });
 });
