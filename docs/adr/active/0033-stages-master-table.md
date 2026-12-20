@@ -4,7 +4,7 @@
 - 決定日: 2026-12-19
 - 出典: docs/db-review「ステージのマスタテーブル」
 - 置き換え元: なし
-- テスト: 既存。`src/main/db.test.ts` の `describe('stages マスタ（ADR-0033）')`（新しい空の DB と版 1 からの移行の後で 5 つのステージが入る、`tasks.stage` / `last_computed_stage` に `stages` に無い値を入れると外部キー違反になる、使用中のステージの削除が拒否される、`archived_tasks` の `stage` / `last_computed_stage` には外部キーが付かない）。`describe('版 2 への移行で使えない行を片付ける（ADR-0040）')` も、アーカイブ側の `stage` が寄せられないことを確かめている
+- テスト: 既存。`src/main/db.test.ts` の `describe('stages マスタ（ADR-0033）')`（新しい空の DB に 5 つのステージが入る、`tasks.stage` / `last_computed_stage` に `stages` に無い値を入れると外部キー違反になる、使用中のステージの削除が拒否される、`archived_tasks` の `stage` / `last_computed_stage` には外部キーが付かない）
 
 ## 決定
 

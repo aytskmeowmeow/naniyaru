@@ -1,10 +1,10 @@
 # ADR-0008. 紐づけた Issue / PR の状態が分からない間は、そのタスクのステージを自動で動かさない
 
 - 状態: 有効
-- 決定日: 2026-12-18
-- 出典: docs/local-tasks「ステージ」（Q3・R3・R5）
+- 決定日: 2026-12-20
+- 出典: docs/local-tasks「ステージ」（Q3・R3・R5）、docs/tasks-only-board D8（design.md の決定事項）
 - 置き換え元: なし
-- テスト: 未作成（一部）。`src/shared/task.test.ts` の `describe('computeTaskStage')`（状態が取れていなければ状態不明、open なのにボード上に無い Issue、PR 一覧の取得に失敗した回は Issue を紐づけたタスクだけ状態不明）、`describe('reconcileStage')`（状態不明なら何も変えない）、`describe('planLookups')`（個別取得の上限と超過件数）、`src/shared/taskOps.test.ts` の `describe('selectBoardComputed')`（致命的エラーの回は紐づけのあるタスクが状態不明）と `describe('buildBoardErrors')`（上限超過の件数をエラー欄に出す）が確かめている。存在しない番号を紐づけたときや、リポジトリごとの取得失敗のときに gh 呼び出しの結果から状態不明になる流れ、カードの「状態を取得できません」の表示は未作成
+- テスト: 未作成（一部）。`src/shared/task.test.ts` の `describe('computeTaskStage')`（状態が取れていなければ状態不明、open なのにボード上に無い Issue、PR 一覧の取得に失敗した回は Issue を紐づけたタスクだけ状態不明）、`describe('reconcileStage')`（状態不明なら何も変えない）、`describe('planLookups')`（個別取得の上限と超過件数）、`src/shared/taskOps.test.ts` の `describe('selectBoardComputed')`（致命的エラーの回は紐づけのあるタスクが状態不明）と `describe('buildBoardErrors')`（上限超過の件数をエラー欄に出す）が確かめている。`src/main/fetcher.test.ts` の `describe('fetchAll の紐づけ Issue / PR の個別取得の失敗')`（存在しない番号などで個別取得が失敗すると、その Issue / PR の状態が結果に入らない）も確かめている。リポジトリごとの取得失敗のときに状態不明になる流れ全体（`src/main/index.ts`）、カードの「状態を取得できません」の表示は未作成
 
 ## 決定
 
@@ -20,3 +20,7 @@
 ## 理由
 
 - 取得の失敗で勝手に列が動かないようにするため
+
+## 影響・制約
+
+- 紐づけた Issue / PR を 1 件ずつ取りに行って失敗したとき（存在しない番号を紐づけた場合を含む）は、状態不明に加えて、エラー欄と「着手 !」にも出る（ADR-0046）
