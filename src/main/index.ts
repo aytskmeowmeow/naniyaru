@@ -87,6 +87,13 @@ import { fetchAll, type FetchResult } from './fetcher';
 import { checkRepoExists } from './gh';
 import { UpdateController } from './autoUpdate';
 import { buildAppMenu, MENU_ID_PROJECT_SETTINGS, MENU_ID_REFRESH_FRONT } from './appMenu';
+import { applyReload } from './reloadHandler';
+import {
+  reloadSocketPath,
+  startReloadServer,
+  type ReloadRequest,
+  type ReloadServer,
+} from './reloadServer';
 import { WindowManager, type SenderContext } from './windows';
 
 /** 更新後の再起動で付ける引数。付いていたら更新完了の通知を出し、ウィンドウを背面に開く（ADR-0026） */
@@ -129,6 +136,7 @@ let pollTimer: NodeJS.Timeout | null = null;
 let refreshingAll: Promise<void> | null = null;
 /** 致命的な gh エラー・設定の読み込み失敗。あれば全ウィンドウのエラー欄にこれだけを出す */
 let globalError: RepoError | null = null;
+let reloadServer: ReloadServer | null = null;
 let quitting = false;
 
 const runtimes = new Map<number, ProjectRuntime>();
@@ -145,11 +153,11 @@ const windows = new WindowManager({
   onBoardFocused: (projectId) => saveLastOpened(projectId),
 });
 
-function newRuntime(): ProjectRuntime {
+function newRuntime(initialLoading: boolean = true): ProjectRuntime {
   return {
     lastFetch: null,
     prevReadyKeys: null,
-    snapshot: { cards: [], errors: [], fetchedAt: null, loading: true },
+    snapshot: { cards: [], errors: [], fetchedAt: null, loading: initialLoading },
     refreshing: null,
     refreshQueued: false,
     linkSuppressKeys: new Set(),
@@ -987,6 +995,43 @@ function registerShortcut(shortcut: string): void {
   }
 }
 
+/** CLI からのリロード要求をアプリ側の状態とウィンドウへ反映する */
+function handleReload(req: ReloadRequest): void {
+  applyReload(req, {
+    listProjects: (): ProjectRecord[] => listProjects(),
+    knownProjectIds: (): number[] => [...runtimes.keys()],
+    ensureRuntime: (projectId: number): void => {
+      if (!runtimes.has(projectId)) runtimes.set(projectId, newRuntime(false));
+    },
+    removeProject: (projectId: number): void => {
+      runtimes.delete(projectId);
+      windows.destroyProjectWindow(projectId);
+    },
+    syncProjectName: (projectId: number, name: string): void => {
+      windows.setProjectTitle(projectId, name);
+      windows
+        .boardWindow(projectId)
+        ?.webContents.send(IPC.windowContext, windowContextFor({ kind: 'board', projectId }));
+    },
+    rebuildMenusAndTray: (): void => {
+      rebuildMenus();
+      updateTrayTitle();
+    },
+    suppressReadyNotice: (projectId: number, op: ReadyNoticeOp): void => {
+      suppressReadyNotice(projectId, op);
+    },
+    suppressLinkNotice: (projectId: number, taskId: number): void => {
+      runtimes.get(projectId)?.linkSuppressKeys.add(taskKey(taskId));
+    },
+    publishProject: (projectId: number): void => {
+      publishProject(projectId);
+    },
+    requestRefresh: (projectId: number): void => {
+      requestRefresh(projectId);
+    },
+  });
+}
+
 app.on('before-quit', () => {
   quitting = true;
 });
@@ -994,6 +1039,10 @@ app.on('before-quit', () => {
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   if (pollTimer) clearInterval(pollTimer);
+  if (reloadServer) {
+    void reloadServer.close();
+    reloadServer = null;
+  }
   db?.close();
 });
 
@@ -1081,6 +1130,17 @@ void waitForPreviousInstance().then(() => {
     for (const p of projectStore.list()) runtimes.set(p.id, newRuntime());
 
     registerIpc();
+    void startReloadServer(reloadSocketPath(userData), handleReload)
+      .then((server: ReloadServer): void => {
+        if (quitting) {
+          void server.close();
+          return;
+        }
+        reloadServer = server;
+      })
+      .catch((err: unknown): void => {
+        console.error('reload server failed', err);
+      });
     tray = createTray();
     rebuildAppMenu();
     // ショートカットは今までどおり設定エラー時は登録しない
