@@ -82,7 +82,7 @@ GitHub Issue #9「[P3] AIエージェント向けのCLI整備」。
   - ラッパースクリプトは自身のシンボリックリンク先を解決し、`ELECTRON_RUN_AS_NODE=1` で `.app` 内の Electron バイナリ（`Contents/MacOS/naniyaru`）を使って CLI バンドルを実行する
   - ユーザーは初回のみ `ln -sf /Applications/naniyaru.app/Contents/Resources/cli/naniyaru ~/.local/bin/naniyaru` などで PATH に配置すればよく、`.app` の自動アップデートに CLI も追従する
 - 開発時:
-  - `npm run cli -- <args...>`（またはビルド後の `node out/cli/index.js <args...>`）で実行できる
+  - `npm run cli -- <args...>`（`ELECTRON_RUN_AS_NODE=1` 経由で `out/cli/index.js` を実行し、Electron 向けにビルドされた `better-sqlite3` と同じ ABI で動かす）で実行できる
 
 ### 共通オプション
 
@@ -285,7 +285,7 @@ GitHub Issue #9「[P3] AIエージェント向けのCLI整備」。
 - `naniyaru reload [--refresh] [--project <id|name>]`
   - 起動中の Electron アプリ（`<data-dir>/naniyaru.sock`）へリロードを要求する。
   - `--project` 指定時は対象プロジェクトのみ、`--refresh` 指定時は GitHub からの再取得も要求する。
-  - アプリが起動していない・接続できない場合は `APP_NOT_RUNNING`（終了コード `1`）。
+  - アプリが起動していない・接続できない場合は `APP_NOT_RUNNING`（終了コード `1`）を返す。接続できたがアプリ側でリロード処理が失敗・タイムアウトした場合は未起動向けのヒントを出さず、リロード失敗理由を返す（終了コード `1`）。
   - `data`: `{ reloaded: true, refreshed: boolean, projectIds: number[] | null }`
 - `naniyaru status`
   - 実行環境の確認情報を返す:

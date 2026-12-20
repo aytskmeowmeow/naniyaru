@@ -65,6 +65,7 @@ function createStaleSocket(socketPath: string): Promise<void> {
   });
 }
 
+// ADR-0049
 describe('AC-17: リロード用 Unix ドメインソケットの権限・古いソケット掃除・異常系応答・後始末', (): void => {
   it('古いソケットを掃除して 0600 権限で起動し、正常・異常リクエストに応答して close で削除する', async (): Promise<void> => {
     const socketPath = path.join(dir, 'naniyaru.sock');
@@ -165,6 +166,7 @@ function createMockDeps(
   return { deps, calls };
 }
 
+// ADR-0049
 describe('AC-11: アプリ側リロードハンドラの反映ロジック', (): void => {
   it('追加・改名・削除・通知抑止・publishProject・requestRefresh を正しい順序と対象で実行する', (): void => {
     // 既知: [1, 2]、現在 DB: [1(改名済み), 3(新設)] → 2 は削除済み

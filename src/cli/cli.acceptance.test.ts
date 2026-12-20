@@ -203,6 +203,7 @@ afterEach(async (): Promise<void> => {
   fs.rmSync(tmpRoot, { recursive: true, force: true });
 });
 
+// ADR-0048
 describe('AC-1: プロジェクトの一覧・詳細・作成・改名・リポジトリ追加と削除', (): void => {
   it('作成・複数 repo・trim・add-repo・rename・list・show・remove-repo・不正形式を処理できる', async (): Promise<void> => {
     const emptyData = expectOk(await cli(['project', 'create', '  Empty  ']));
@@ -262,6 +263,7 @@ describe('AC-1: プロジェクトの一覧・詳細・作成・改名・リポ�
   });
 });
 
+// ADR-0051
 describe('AC-2: プロジェクト削除（アーカイブ）と確認フラグ・未完了タスク抑止', (): void => {
   it('NOT_FOUND / BLOCKED / CONFIRMATION_REQUIRED の優先順とアーカイブ・再利用を守る', async (): Promise<void> => {
     expectOk(await cli(['project', 'create', 'P1', '--repo', 'owner/repo']));
@@ -313,6 +315,7 @@ describe('AC-2: プロジェクト削除（アーカイブ）と確認フラグ�
   });
 });
 
+// ADR-0048
 describe('AC-3: タスクの一覧（絞り込み）と詳細取得', (): void => {
   it('各種フィルタ・不正指定・task show（完了済み・別プロジェクト明示）を正しく処理する', async (): Promise<void> => {
     expectOk(await cli(['project', 'create', 'P1', '--repo', 'owner/repo']));
@@ -413,6 +416,7 @@ describe('AC-3: タスクの一覧（絞り込み）と詳細取得', (): void =
   });
 });
 
+// ADR-0048
 describe('AC-4: タスクの作成（一括属性指定・バリデーション・トランザクション性）', (): void => {
   it('基本作成・一括指定・stdin メモ・ロールバック・各種バリデーションを守る', async (): Promise<void> => {
     expectOk(await cli(['project', 'create', 'P1', '--repo', 'owner/RepoA']));
@@ -502,6 +506,8 @@ describe('AC-4: タスクの作成（一括属性指定・バリデーション�
   });
 });
 
+// ADR-0048
+// ADR-0051
 describe('AC-5: タスクのタイトル変更・ステージ変更・メモ更新・完了と完了済み保護', (): void => {
   it('rename / stage / memo / complete と完了済み保護を守る', async (): Promise<void> => {
     expectOk(await cli(['project', 'create', 'P1']));
@@ -566,6 +572,7 @@ describe('AC-5: タスクのタイトル変更・ステージ変更・メモ更�
   });
 });
 
+// ADR-0048
 describe('AC-6: Issue / PR の紐づけ・付け替え・解除', (): void => {
   it('別リポジトリ紐づけ・表記正規化・--replace トランザクション・重複制約・完了済み境界・解除冪等性を守る', async (): Promise<void> => {
     expectOk(
@@ -665,6 +672,7 @@ describe('AC-6: Issue / PR の紐づけ・付け替え・解除', (): void => {
   });
 });
 
+// ADR-0052
 describe('AC-7: タスクの関連リンク（task_urls）の参照・追加・更新・削除と制約', (): void => {
   it('5件上限・https制約・ラベル制約・更新・冪等削除・完了済み保護を守る', async (): Promise<void> => {
     expectOk(await cli(['project', 'create', 'P1']));
@@ -769,6 +777,7 @@ describe('AC-7: タスクの関連リンク（task_urls）の参照・追加・�
   });
 });
 
+// ADR-0048
 describe('AC-8: 既存 ADR 制約・バリデーション・config.json・ステージ突き合わせの遵守', (): void => {
   it('config.repos 非取り込み・名前規約・repo 重複・gh 失敗・remove-repo 抑止・config エラー・stage 不一致を守る', async (): Promise<void> => {
     // 1. 正常な config.json に repos があっても CLI から自動取り込みしない
@@ -836,6 +845,7 @@ describe('AC-8: 既存 ADR 制約・バリデーション・config.json・ステ
   });
 });
 
+// ADR-0048
 describe('AC-9: アプリ未起動時のローカル DB 動作と永続化', (): void => {
   it('ソケット不在時に全書き込みが notified: false で成功し永続化される', async (): Promise<void> => {
     const p = expectOk(await cli(['project', 'create', 'Offline']));
@@ -856,6 +866,7 @@ describe('AC-9: アプリ未起動時のローカル DB 動作と永続化', ():
   });
 });
 
+// ADR-0049
 describe('AC-10: リロード通知の自動送信・--no-notify・明示的 reload コマンド', (): void => {
   it('コマンド別の通知ペイロード・--no-notify・reload 各種分岐を正しく処理する', async (): Promise<void> => {
     const received: ReloadRequest[] = [];
@@ -1028,6 +1039,7 @@ describe('AC-10: リロード通知の自動送信・--no-notify・明示的 rel
   });
 });
 
+// ADR-0048
 describe('AC-13: プロジェクトの指定と自動解決', (): void => {
   it('名前優先・ID・先頭ゼロ・NANIYARU_PROJECT・git remote 各種・1件/0件/複数件を正しく解決する', async (): Promise<void> => {
     expectOk(await cli(['project', 'create', 'P1', '--repo', 'owner/repo-one']));
@@ -1123,6 +1135,7 @@ describe('AC-13: プロジェクトの指定と自動解決', (): void => {
   });
 });
 
+// ADR-0048
 describe('AC-14: 出力形式・終了コード・グローバルオプション配置・status・--help・--version', (): void => {
   it('JSON / text / オプション優先・前後配置・未知入力・status 5分岐・help / version を満たす', async (): Promise<void> => {
     const pkgRaw = fs.readFileSync(path.resolve(__dirname, '../../package.json'), 'utf8');
@@ -1206,12 +1219,17 @@ describe('AC-14: 出力形式・終了コード・グローバルオプション
   });
 });
 
+// ADR-0048
 describe('AC-16: データディレクトリの分離と既定パス', (): void => {
   it('NANIYARU_DATA_DIR と --data-dir 優先（DB / config / sock）および既定 HOME パスを守る', async (): Promise<void> => {
     const dirA = path.join(tmpRoot, 'dirA');
     const dirB = path.join(tmpRoot, 'dirB');
+    const dirC = path.join(tmpRoot, 'dirC');
+    const fakeHome = path.join(tmpRoot, 'fake-home');
     fs.mkdirSync(dirA, { recursive: true });
     fs.mkdirSync(dirB, { recursive: true });
+    fs.mkdirSync(dirC, { recursive: true });
+    fs.mkdirSync(fakeHome, { recursive: true });
     fs.writeFileSync(path.join(dirA, 'config.json'), '{broken');
 
     const srv = await startReloadServer(path.join(dirB, 'naniyaru.sock'), (): void => undefined);
@@ -1221,28 +1239,29 @@ describe('AC-16: データディレクトリの分離と既定パス', (): void 
     expectErr(
       await runCli({
         argv: ['project', 'create', 'A'],
-        env: makeEnv({ NANIYARU_DATA_DIR: dirA }),
+        env: makeEnv({ HOME: fakeHome, NANIYARU_DATA_DIR: dirA }),
         cwd: tmpRoot,
       }),
       1,
       'CONFIG_ERROR',
     );
 
-    // --data-dir dirB が優先 → dirB に DB 作成かつ dirB のソケットへ通知
+    // --data-dir dirB が優先 → dirB に DB 作成かつ dirB のソケットへ通知、NANIYARU_DATA_DIR (dirC) と既定 HOME 側には作られない
     const created = expectOk(
       await runCli({
         argv: ['--data-dir', dirB, 'project', 'create', 'B'],
-        env: makeEnv({ NANIYARU_DATA_DIR: dirA }),
+        env: makeEnv({ HOME: fakeHome, NANIYARU_DATA_DIR: dirC }),
         cwd: tmpRoot,
       }),
     );
     expect(created['notified']).toBe(true);
     expect(fs.existsSync(path.join(dirB, 'naniyaru.db'))).toBe(true);
-    expect(fs.existsSync(path.join(dirA, 'naniyaru.db'))).toBe(false);
+    expect(fs.existsSync(path.join(dirC, 'naniyaru.db'))).toBe(false);
+    expect(
+      fs.existsSync(path.join(fakeHome, 'Library', 'Application Support', 'naniyaru', 'naniyaru.db')),
+    ).toBe(false);
 
     // 未指定時の既定パス
-    const fakeHome = path.join(tmpRoot, 'fake-home');
-    fs.mkdirSync(fakeHome, { recursive: true });
     const stDefault = expectOk(
       await runCli({
         argv: ['status'],
@@ -1256,6 +1275,7 @@ describe('AC-16: データディレクトリの分離と既定パス', (): void 
   });
 });
 
+// ADR-0048
 describe('AC-18: メモ本文の不要な非露出', (): void => {
   it('成功・超過エラー時の通知ペイロード・stderr・データディレクトリにメモ本文が漏れない', async (): Promise<void> => {
     const received: ReloadRequest[] = [];
@@ -1304,6 +1324,7 @@ describe('AC-18: メモ本文の不要な非露出', (): void => {
   });
 });
 
+// ADR-0048
 describe('AC-19: 外部コマンド実行時のシェル非経由', (): void => {
   it('git・gh ともに親プロセスがテストプロセス自身で、メタ文字展開・任意コマンド実行が起きない', async (): Promise<void> => {
     const pwnedFile = path.join(tmpRoot, 'pwned');

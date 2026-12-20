@@ -13,8 +13,8 @@
 | [ADR-0008](0008-unknown-state-no-move.md) | 紐づけた Issue / PR の状態が分からない間は、そのタスクのステージを自動で動かさない | docs/local-tasks「ステージ」（Q3・R3・R5）、docs/tasks-only-board D8 |
 | [ADR-0009](0009-manual-completion.md) | タスクは手動で「完了」にしたときだけ完了し、完了にできる状態ではカードに「完了にできます」と出す | docs/local-tasks「完了」（Q4・R6） |
 | [ADR-0010](0010-closed-pr-display.md) | 紐づけた PR が merged / closed になっても、タスクのカードに表示し続ける | docs/local-tasks「閉じた PR の表示」（Q6） |
-| [ADR-0011](0011-task-fields.md) | タスクの項目はタイトル・Issue・PR・メモだけで、本文・担当者・ゴールは持たない | docs/local-tasks「タスクの項目」（Q7） |
-| [ADR-0013](0013-projects-managed-in-app.md) | プロジェクトはアプリ内の画面で作成・編集し、SQLite に保存する | docs/projects「プロジェクトの管理（アプリ内で管理）」 |
+| [ADR-0011](0011-task-fields.md) | タスクの項目はタイトル・Issue・PR・メモだけで、本文・担当者・ゴールは持たない | docs/local-tasks「タスクの項目」（Q7）、docs/cli D7 |
+| [ADR-0013](0013-projects-managed-in-app.md) | プロジェクトはアプリ内の画面で作成・編集し、SQLite に保存する | docs/projects「プロジェクトの管理（アプリ内で管理）」、docs/cli D1 |
 | [ADR-0014](0014-config-repos-initial-import.md) | config.json の `repos` は DB にプロジェクトが無いときだけ取り込み、読み込みに失敗している間はプロジェクトの作成・変更・削除を拒否する | docs/projects「config.json の扱い（U1 / U2）」（U1・U2・U18-4・U29）、docs/projects「既存データの移行」、docs/adr-db-tests D5、docs/tasks-only-board D4 |
 | [ADR-0015](0015-config-global-settings-and-defaults.md) | config.json の他の項目は全プロジェクト共通で、ファイルが無ければ既定値で動き、不正ならエラーにする | docs/projects「config.json の扱い（U1 / U2）」（U1・U2・U22） |
 | [ADR-0016](0016-project-name-rules.md) | プロジェクト名は前後の空白を除いて 1〜50 文字で、重複を許さず、大文字小文字を区別する | docs/projects「プロジェクト名（U9）」（U9・U24） |
@@ -45,3 +45,8 @@
 | [ADR-0045](0045-ready-notification.md) | 「着手可能になりました」通知はプロジェクトごとに出し、自分の操作で着手可能になったときは通知しない | docs/projects「メニューバーと通知」（U18・U28）、docs/local-tasks「メニューバーと通知」（R4）、docs/tasks-only-board D9 |
 | [ADR-0046](0046-tray-alert-on-fetch-failure.md) | メニューバーの「着手 !」は、gh での取得の失敗・config.json の読み込みの失敗・ボード外のブロッカーで出し、警告では出さない | docs/projects「エラーの表示先」（U7・U14・U20・U23）、「変更履歴」（U14）、docs/tasks-only-board D8、docs/tasks-only-board「基本方針」 |
 | [ADR-0047](0047-db-recreated-without-old-migrations.md) | DB は今のスキーマを版 1 として作り直し、それより前の DB からの移行は持たない | docs/tasks-only-board D4・D10、docs/tasks-only-board「基本方針」 |
+| [ADR-0048](0048-agent-cli-local-db.md) | CLI はローカル SQLite DB を直接読み書きし、GitHub の状態取得は gh に任せ、AI エージェント向けの構造化出力とプロジェクト自動解決を持つ | docs/cli D1・D2・D4・D9 |
+| [ADR-0049](0049-cli-app-reload-ipc.md) | CLI の書き込みは Unix ドメインソケットで起動中のアプリへ自動通知し、明示的な reload コマンドも用意する | docs/cli D3・D6 |
+| [ADR-0050](0050-cli-bundled-in-app.md) | CLI は .app にバンドルとラッパーを同梱し、ELECTRON_RUN_AS_NODE=1 で .app 内の Electron バイナリから実行する | docs/cli D5 |
+| [ADR-0051](0051-cli-project-delete-yes-flag.md) | CLI のプロジェクト削除は誤操作防止のため --yes フラグを必須にし、タスク完了はフラグなしで実行する | docs/cli D8 |
+| [ADR-0052](0052-cli-task-urls-rules.md) | CLI のタスク関連リンク操作は 1 タスク 5 件までとし、https の URL（2,000 文字以内）と任意のラベル（100 文字以内）を受け付ける | docs/cli D7 |
