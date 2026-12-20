@@ -1,10 +1,11 @@
 import type { JSX } from 'react';
-import type { BlockerPlace, BlockerView, Card, IssueKey } from '../../shared/types';
+import type { BlockerPlace, BlockerView, Card, IssueKey, TaskUrlRecord } from '../../shared/types';
 import { STAGE_LABEL } from '../../shared/types';
 import { isCardMergeable } from '../../shared/task';
-import { Memo } from './Memo';
+import { linkDisplayText } from '../../shared/taskUrl';
+import { MemoView } from './Memo';
 import { PrRow, refLabel } from './PrRow';
-import { TaskSection, type TaskActions } from './TaskSection';
+import { TaskSection } from './TaskSection';
 
 function placeLabel(place: BlockerPlace): string {
   switch (place) {
@@ -25,14 +26,36 @@ interface CardViewProps {
   card: Card;
   memo: string;
   highlighted: boolean;
-  actions: TaskActions;
   onJump: (target: BlockerView) => void;
-  onSaveMemo: (memo: string) => Promise<void>;
+  onEdit: () => void;
   registerRef: (key: IssueKey, el: HTMLElement | null) => void;
 }
 
+/** 関連リンクの一覧。追加順に 1 行ずつ。0 件なら出さない */
+function TaskUrlList({ urls }: { urls: TaskUrlRecord[] }): JSX.Element | null {
+  if (urls.length === 0) return null;
+  return (
+    <ul className="task-urls">
+      {urls.map((u) => (
+        <li key={u.id}>
+          <a
+            href={u.url}
+            title={u.url}
+            onClick={(e) => {
+              e.preventDefault();
+              void window.naniyaru.openExternal(u.url);
+            }}
+          >
+            {linkDisplayText(u.url, u.label)}
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function CardView(props: CardViewProps): JSX.Element {
-  const { card, memo, highlighted, actions, onJump, onSaveMemo, registerRef } = props;
+  const { card, memo, highlighted, onJump, onEdit, registerRef } = props;
   const cardRepo = card.repo ?? '';
   const cardUrl = card.url;
   return (
@@ -58,13 +81,23 @@ export function CardView(props: CardViewProps): JSX.Element {
         ) : (
           <span className="card-num">タスク</span>
         )}
-        {memo !== '' && (
-          <span className="memo-icon" title="メモあり">
-            📝
-          </span>
-        )}
+        <span className="card-head-actions">
+          {memo !== '' && (
+            <span className="memo-icon" title="メモあり">
+              📝
+            </span>
+          )}
+          <button
+            type="button"
+            className="link-btn"
+            data-edit-task-id={card.task.id}
+            onClick={onEdit}
+          >
+            編集
+          </button>
+        </span>
       </header>
-      <TaskSection card={card} task={card.task} actions={actions} />
+      <TaskSection card={card} task={card.task} />
       {card.inCycle && (
         <div className="warn">⚠ 循環依存があります。blocked by の関係を見直してください。</div>
       )}
@@ -127,7 +160,9 @@ export function CardView(props: CardViewProps): JSX.Element {
         </section>
       )}
 
-      <Memo value={memo} onSave={onSaveMemo} />
+      <TaskUrlList urls={card.task.urls} />
+
+      <MemoView value={memo} />
     </article>
   );
 }

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
-import type { BlockerView, BoardSnapshot, Card, IssueKey } from '../../shared/types';
+import type { BlockerView, BoardSnapshot, IssueKey } from '../../shared/types';
 import { STAGE_LABEL, STAGES } from '../../shared/types';
 import { CardView } from './CardView';
 import { ProjectSettings } from './ProjectSettings';
-import type { TaskActions } from './TaskSection';
+import { editButtonSelector, shouldRestoreEditFocus } from './editFocus';
+import { TaskEditor, type TaskActions } from './TaskEditor';
 
 const EMPTY: BoardSnapshot = { cards: [], errors: [], fetchedAt: null, loading: true };
 const HIGHLIGHT_MS = 2000;
@@ -19,15 +20,84 @@ export function App({ projectName }: { projectName: string }): JSX.Element {
   const [newTitle, setNewTitle] = useState('');
   const cardEls = useRef(new Map<IssueKey, HTMLElement>());
 
+  // 編集ビューで開いているタスクの id（editingIdRef はボードの更新の受信側から読む用の写し）
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const editingIdRef = useRef<number | null>(null);
+  // 「完了」を押したタスクの id。main は完了の応答より先にボードの更新を送るので、
+  // 完了を呼ぶ前に印を付けて、ボードから消えたときにトーストを出さないようにする（D14）
+  const completingIdRef = useRef<number | null>(null);
+  // タスクがボードから消えて編集ビューを閉じた。閉じるときの blur で保存しないための印（D17）
+  const discardEditsRef = useRef(false);
+
+  const openEditor = (id: number): void => {
+    completingIdRef.current = null;
+    discardEditsRef.current = false;
+    editingIdRef.current = id;
+    setEditingId(id);
+  };
+
+  const closeEditor = useCallback((): void => {
+    editingIdRef.current = null;
+    setEditingId(null);
+  }, []);
+
+  // 閉じた後に「編集」ボタンへフォーカスを戻すタスクの id（D20）
+  const restoreFocusIdRef = useRef<number | null>(null);
+
+  /** 編集ビュー自身の閉じる操作（閉じるボタン・Esc・背景・「完了」）。カードがあればフォーカスを戻す */
+  const closeEditorRestoringFocus = useCallback((): void => {
+    const id = editingIdRef.current;
+    if (id === null) return;
+    if (shouldRestoreEditFocus(id, completingIdRef.current)) {
+      restoreFocusIdRef.current = id;
+    }
+    closeEditor();
+  }, [closeEditor]);
+
+  // 背後の inert が外れた後（描画の反映後）に、今のカードの「編集」ボタンを id で引いてフォーカスする
+  useEffect(() => {
+    const id = restoreFocusIdRef.current;
+    if (id === null || editingId !== null) return;
+    restoreFocusIdRef.current = null;
+    const button = document.querySelector(editButtonSelector(id));
+    if (button instanceof HTMLElement) button.focus();
+  }, [editingId]);
+
+  /** ボードを受け取る。編集中のタスクが消えていたら、編集ビューを閉じる（D14・D17） */
+  const applyBoard = useCallback(
+    (b: BoardSnapshot): void => {
+      const id = editingIdRef.current;
+      if (id !== null && !b.cards.some((c) => c.task.id === id)) {
+        discardEditsRef.current = true;
+        if (completingIdRef.current !== id) setToast('編集中のタスクがボードから無くなりました');
+        closeEditor();
+      }
+      setBoard(b);
+    },
+    [closeEditor],
+  );
+
   useEffect(() => {
     void window.naniyaru.getBoard().then(async (b) => {
       pendingFocus.current = await window.naniyaru.takePendingFocus();
-      setBoard(b);
+      applyBoard(b);
     });
-    return window.naniyaru.onBoardUpdated(setBoard);
-  }, []);
+    return window.naniyaru.onBoardUpdated(applyBoard);
+  }, [applyBoard]);
 
-  useEffect(() => window.naniyaru.onOpenSettings(() => setSettingsOpen(true)), []);
+  /**
+   * プロジェクト設定のパネルを開く（開く経路はすべてここを通す）。編集ビューを開いていたら、
+   * 「閉じる」ボタンと同じく先に閉じる。入力欄のフォーカスを外して、タイトル・メモを保存させる（D19）
+   */
+  const openSettings = useCallback((): void => {
+    if (editingIdRef.current !== null) {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      closeEditor();
+    }
+    setSettingsOpen(true);
+  }, [closeEditor]);
+
+  useEffect(() => window.naniyaru.onOpenSettings(openSettings), [openSettings]);
 
   const jumpTo = useCallback((key: IssueKey): boolean => {
     const el = cardEls.current.get(key);
@@ -75,20 +145,31 @@ export function App({ projectName }: { projectName: string }): JSX.Element {
     else cardEls.current.delete(key);
   }, []);
 
-  const saveMemo = useCallback(async (card: Card, memo: string): Promise<void> => {
-    await window.naniyaru.setTaskMemo(card.task.id, memo);
-  }, []);
-
   const actions = useMemo<TaskActions>(
     () => ({
       rename: (id, title) => window.naniyaru.renameTask(id, title),
       setStage: (id, stage) => window.naniyaru.setTaskStage(id, stage),
       linkIssue: (id, text) => window.naniyaru.linkTaskIssue(id, text),
       linkPr: (id, text) => window.naniyaru.linkTaskPr(id, text),
-      complete: (id) => window.naniyaru.completeTask(id),
+      setMemo: (id, memo) => window.naniyaru.setTaskMemo(id, memo),
+      addUrl: (id, url, label) => window.naniyaru.addTaskUrl(id, url, label),
+      updateUrl: (id, urlId, url, label) => window.naniyaru.updateTaskUrl(id, urlId, url, label),
+      removeUrl: (id, urlId) => window.naniyaru.removeTaskUrl(id, urlId),
+      complete: async (id) => {
+        completingIdRef.current = id;
+        try {
+          await window.naniyaru.completeTask(id);
+        } catch (err) {
+          completingIdRef.current = null;
+          throw err;
+        }
+      },
     }),
     [],
   );
+
+  const editingCard =
+    editingId === null ? null : (board.cards.find((c) => c.task.id === editingId) ?? null);
 
   const createTask = (): void => {
     const title = newTitle.trim();
@@ -102,7 +183,7 @@ export function App({ projectName }: { projectName: string }): JSX.Element {
 
   return (
     <div className="app">
-      <header className="topbar">
+      <header className="topbar" inert={editingCard !== null}>
         <h1>{projectName}</h1>
         <span className="muted">最終更新 {fetchedAt}</span>
         {creating ? (
@@ -139,15 +220,23 @@ export function App({ projectName }: { projectName: string }): JSX.Element {
         >
           {board.loading ? '更新中…' : '今すぐ更新'}
         </button>
-        <button type="button" className="refresh" onClick={() => setSettingsOpen((v) => !v)}>
+        <button
+          type="button"
+          className="refresh"
+          onClick={() => (settingsOpen ? setSettingsOpen(false) : openSettings())}
+        >
           プロジェクト設定
         </button>
       </header>
 
-      {settingsOpen && <ProjectSettings onClose={() => setSettingsOpen(false)} />}
+      {settingsOpen && (
+        <div inert={editingCard !== null}>
+          <ProjectSettings onClose={() => setSettingsOpen(false)} />
+        </div>
+      )}
 
       {board.errors.length > 0 && (
-        <div className="errors" role="alert">
+        <div className="errors" role="alert" inert={editingCard !== null}>
           {board.errors.map((e, i) => (
             <div key={i} className="error">
               {e.repo && <strong>{e.repo}: </strong>}
@@ -157,7 +246,7 @@ export function App({ projectName }: { projectName: string }): JSX.Element {
         </div>
       )}
 
-      <main className="board">
+      <main className="board" inert={editingCard !== null}>
         {STAGES.map((stage) => {
           const cards = board.cards.filter((c) => c.stage === stage);
           return (
@@ -175,9 +264,8 @@ export function App({ projectName }: { projectName: string }): JSX.Element {
                       highlight !== null &&
                       (highlight === card.key || card.aliasKeys.includes(highlight))
                     }
-                    actions={actions}
                     onJump={onJump}
-                    onSaveMemo={(memo) => saveMemo(card, memo)}
+                    onEdit={() => openEditor(card.task.id)}
                     registerRef={registerRef}
                   />
                 ))}
@@ -186,6 +274,17 @@ export function App({ projectName }: { projectName: string }): JSX.Element {
           );
         })}
       </main>
+
+      {editingCard && (
+        <TaskEditor
+          key={editingCard.task.id}
+          card={editingCard}
+          isDiscarded={() => discardEditsRef.current}
+          actions={actions}
+          onClose={closeEditorRestoringFocus}
+          onToast={setToast}
+        />
+      )}
 
       {toast && <div className="toast">{toast}</div>}
     </div>
