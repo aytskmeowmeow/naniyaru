@@ -49,10 +49,11 @@
 | [ADR-0050](0050-related-link-url-rules.md) | 関連リンクの URL は https: だけを受け付け、GitHub の URL や同じ URL の重複も表示するだけのリンクとして受け付ける | docs/task-links D3・D5・D9 |
 | [ADR-0051](0051-related-link-label.md) | 関連リンクのラベルは任意で、空ならカードにホスト名を出す | docs/task-links D2・D10・D13 |
 | [ADR-0052](0052-related-link-missing-target.md) | そのタスクに無い関連リンクの編集は失敗にし、削除は何も消さずに成功として扱う | docs/task-links D11 |
-| [ADR-0053](0053-task-editor-modal.md) | タスクの編集と操作はカードの「編集」で開く編集ビュー（モーダル）で行い、カードは表示だけにする | docs/task-links D4・D6・D7・D18・D20、docs/task-links「関連リンクの編集」 |
+| [ADR-0053](0053-task-editor-modal.md) | タスクの編集と操作はカードの「編集」で開く編集ビュー（モーダル）で行い、カードは表示だけにする | docs/task-links D4・D6・D7・D18・D20、docs/task-links「関連リンクの編集」、docs/drag-stage D2・D3 |
 | [ADR-0054](0054-task-editor-escape.md) | 編集ビューの Esc は、入力欄の外ではモーダルを閉じ、入力欄の中ではモーダルを閉じない | docs/task-links D12 |
 | [ADR-0055](0055-task-editor-close-and-disappear.md) | 編集ビューを閉じたときは関連リンクの入力を捨て、編集中のタスクがボードから消えたらモーダルを閉じてトーストを出す | docs/task-links D14・D15・D16・D17・D19 |
 | [ADR-0056](0056-agent-cli-local-db.md) | CLI はローカル SQLite DB を直接読み書きし、GitHub の状態取得は gh に任せ、AI エージェント向けの構造化出力とプロジェクト自動解決を持つ | docs/cli D1・D2・D4・D7・D9 |
 | [ADR-0057](0057-cli-app-reload-ipc.md) | CLI の書き込みは Unix ドメインソケットで起動中のアプリへ自動通知し、明示的な reload コマンドも用意する | docs/cli D3・D6 |
 | [ADR-0058](0058-cli-bundled-in-app.md) | CLI は .app にバンドルとラッパーを同梱し、ELECTRON_RUN_AS_NODE=1 で .app 内の Electron バイナリから実行する | docs/cli D5 |
 | [ADR-0059](0059-cli-project-delete-yes-flag.md) | CLI のプロジェクト削除は誤操作防止のため --yes フラグを必須にし、タスク完了はフラグなしで実行する | docs/cli D8 |
+| [ADR-0060](0060-drag-card-to-change-stage.md) | ボードのカードを別の列にドラッグ&ドロップすると、そのタスクのステージを変える | docs/drag-stage D1・D3・D4・D5・D6・D7・D8・D9・D10・D11・D12、docs/drag-stage「スコープ」「ドラッグの開始」「ドロップ」「ドラッグ中の表示」 |
