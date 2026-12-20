@@ -251,8 +251,8 @@ describe('DB: スキーマ', () => {
     });
   });
 
-  // ADR-0011
-  describe('タスクの項目（ADR-0011）', () => {
+  // ADR-0048
+  describe('タスクの項目（ADR-0048）', () => {
     it('tasks はタイトル・メモと管理用の列だけを持ち、本文・担当者・ゴールの列を持たない', () => {
       const db = openDatabase(dir);
       // Issue / PR は task_github_links に持つ（ADR-0037）
