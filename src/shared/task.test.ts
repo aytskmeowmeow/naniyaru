@@ -87,6 +87,7 @@ function task(id: number, over: Partial<TaskRecord> = {}): TaskRecord {
     memo: '',
     issue: null,
     pr: null,
+    urls: [],
     ...over,
   };
 }

@@ -8,7 +8,8 @@ import {
   repoRemovalBlockedReason,
   type ConfigImportPlan,
 } from '../shared/project';
-import { isStage, type TaskRecord } from '../shared/task';
+import { isStage, type TaskRecord, type TaskUrlRecord } from '../shared/task';
+import { MAX_TASK_URLS, parseTaskUrl, parseTaskUrlLabel } from '../shared/taskUrl';
 import type { IssueRef, LinkResult, Stage } from '../shared/types';
 
 /**
@@ -184,6 +185,18 @@ export interface TaskStore {
     stage: Stage,
     lastComputedStage: Stage | null,
   ): void;
+  /** 関連リンクを追加する（最大 5 件、https: のみ） */
+  addUrl(projectId: number, taskId: number, url: string, label: string): LinkResult;
+  /** 関連リンクを更新する */
+  updateUrl(
+    projectId: number,
+    taskId: number,
+    urlId: number,
+    url: string,
+    label: string,
+  ): LinkResult;
+  /** 関連リンクを削除する（タスクが未完了なら urlId が存在しなくても成功） */
+  removeUrl(projectId: number, taskId: number, urlId: number): LinkResult;
 }
 
 interface TaskRow {
@@ -198,11 +211,18 @@ interface TaskRow {
   pr_number: number | null;
 }
 
+interface TaskUrlRow {
+  id: number;
+  task_id: number;
+  url: string;
+  label: string;
+}
+
 function toRef(repo: string | null, number: number | null): IssueRef | null {
   return repo !== null && number !== null ? { repo, number } : null;
 }
 
-function toRecord(row: TaskRow): TaskRecord | null {
+function toRecord(row: TaskRow, urls: TaskUrlRecord[]): TaskRecord | null {
   if (!isStage(row.stage)) return null;
   const last = row.last_computed_stage;
   return {
@@ -213,6 +233,7 @@ function toRecord(row: TaskRow): TaskRecord | null {
     memo: row.memo,
     issue: toRef(row.issue_repo, row.issue_number),
     pr: toRef(row.pr_repo, row.pr_number),
+    urls,
   };
 }
 
@@ -226,6 +247,9 @@ function isUniqueViolation(err: unknown): boolean {
 }
 
 const ALREADY_LINKED = 'すでに別のタスクに紐づいています';
+const TASK_NOT_FOUND_REASON = 'タスクが見つかりません';
+const URL_NOT_FOUND_REASON = '関連リンクが見つかりません';
+const URL_LIMIT_REASON = `関連リンクは 1 タスクあたり ${MAX_TASK_URLS} 件までです`;
 
 type LinkKind = 'issue' | 'pr';
 
@@ -236,12 +260,43 @@ const TASK_SELECT = `SELECT t.id, t.title, t.stage, t.last_computed_stage, t.mem
   LEFT JOIN task_github_links i ON i.task_id = t.id AND i.kind = 'issue'
   LEFT JOIN task_github_links p ON p.task_id = t.id AND p.kind = 'pr'`;
 
+function groupUrlsByTask(rows: readonly TaskUrlRow[]): Map<number, TaskUrlRecord[]> {
+  const map = new Map<number, TaskUrlRecord[]>();
+  for (const r of rows) {
+    const list = map.get(r.task_id) ?? [];
+    list.push({ id: r.id, url: r.url, label: r.label });
+    map.set(r.task_id, list);
+  }
+  return map;
+}
+
 export function openTaskStore(db: Db): TaskStore {
   const selectOpen = db.prepare<[number], TaskRow>(
     `${TASK_SELECT} WHERE t.project_id = ? AND t.done_at IS NULL ORDER BY t.id`,
   );
+  const selectOpenUrlsByProject = db.prepare<[number], TaskUrlRow>(
+    `SELECT u.id, u.task_id, u.url, u.label
+     FROM task_urls u JOIN tasks t ON t.id = u.task_id
+     WHERE t.project_id = ? AND t.done_at IS NULL
+     ORDER BY u.id`,
+  );
   const selectOne = db.prepare<[number, number], TaskRow>(
     `${TASK_SELECT} WHERE t.id = ? AND t.project_id = ? AND t.done_at IS NULL`,
+  );
+  const selectUrlsByTask = db.prepare<[number], TaskUrlRow>(
+    'SELECT id, task_id, url, label FROM task_urls WHERE task_id = ? ORDER BY id',
+  );
+  const countTaskUrls = db.prepare<[number], { n: number }>(
+    'SELECT COUNT(*) AS n FROM task_urls WHERE task_id = ?',
+  );
+  const insertTaskUrl = db.prepare<[number, string, string, string]>(
+    'INSERT INTO task_urls (task_id, url, label, created_at) VALUES (?, ?, ?, ?)',
+  );
+  const updateTaskUrl = db.prepare<[string, string, number, number]>(
+    'UPDATE task_urls SET url = ?, label = ? WHERE id = ? AND task_id = ?',
+  );
+  const deleteTaskUrl = db.prepare<[number, number]>(
+    'DELETE FROM task_urls WHERE id = ? AND task_id = ?',
   );
   const insert = db.prepare<[number, string, string, string, string]>(
     'INSERT INTO tasks (project_id, title, stage, memo, created_at) VALUES (?, ?, ?, ?, ?)',
@@ -276,7 +331,10 @@ export function openTaskStore(db: Db): TaskStore {
 
   function requireTask(projectId: number, id: number): TaskRecord {
     const row = selectOne.get(id, projectId);
-    const rec = row ? toRecord(row) : null;
+    const urls = row
+      ? selectUrlsByTask.all(id).map((u) => ({ id: u.id, url: u.url, label: u.label }))
+      : [];
+    const rec = row ? toRecord(row, urls) : null;
     if (!rec) throw new Error('task not found');
     return rec;
   }
@@ -303,11 +361,54 @@ export function openTaskStore(db: Db): TaskStore {
     },
   );
 
+  const addUrlTx = db.transaction(
+    (projectId: number, taskId: number, urlInput: string, labelInput: string): LinkResult => {
+      const checkedUrl = parseTaskUrl(urlInput);
+      if (!checkedUrl.ok) return { ok: false, reason: checkedUrl.reason };
+      const checkedLabel = parseTaskUrlLabel(labelInput);
+      if (!checkedLabel.ok) return { ok: false, reason: checkedLabel.reason };
+      if (!selectOne.get(taskId, projectId)) return { ok: false, reason: TASK_NOT_FOUND_REASON };
+      if ((countTaskUrls.get(taskId)?.n ?? 0) >= MAX_TASK_URLS) {
+        return { ok: false, reason: URL_LIMIT_REASON };
+      }
+      insertTaskUrl.run(taskId, checkedUrl.url, checkedLabel.label, new Date().toISOString());
+      return { ok: true };
+    },
+  );
+
+  const updateUrlTx = db.transaction(
+    (
+      projectId: number,
+      taskId: number,
+      urlId: number,
+      urlInput: string,
+      labelInput: string,
+    ): LinkResult => {
+      const checkedUrl = parseTaskUrl(urlInput);
+      if (!checkedUrl.ok) return { ok: false, reason: checkedUrl.reason };
+      const checkedLabel = parseTaskUrlLabel(labelInput);
+      if (!checkedLabel.ok) return { ok: false, reason: checkedLabel.reason };
+      if (!selectOne.get(taskId, projectId)) return { ok: false, reason: TASK_NOT_FOUND_REASON };
+      const res = updateTaskUrl.run(checkedUrl.url, checkedLabel.label, urlId, taskId);
+      if (res.changes === 0) return { ok: false, reason: URL_NOT_FOUND_REASON };
+      return { ok: true };
+    },
+  );
+
+  const removeUrlTx = db.transaction(
+    (projectId: number, taskId: number, urlId: number): LinkResult => {
+      if (!selectOne.get(taskId, projectId)) return { ok: false, reason: TASK_NOT_FOUND_REASON };
+      deleteTaskUrl.run(urlId, taskId);
+      return { ok: true };
+    },
+  );
+
   return {
     list(projectId: number): TaskRecord[] {
+      const urlsByTask = groupUrlsByTask(selectOpenUrlsByProject.all(projectId));
       const out: TaskRecord[] = [];
       for (const row of selectOpen.all(projectId)) {
-        const rec = toRecord(row);
+        const rec = toRecord(row, urlsByTask.get(row.id) ?? []);
         if (rec) out.push(rec);
       }
       return out;
@@ -344,6 +445,242 @@ export function openTaskStore(db: Db): TaskStore {
       lastComputedStage: Stage | null,
     ): void {
       updateReconcile.run(stage, lastComputedStage, id, projectId);
+    },
+    addUrl(projectId: number, taskId: number, url: string, label: string): LinkResult {
+      return addUrlTx(projectId, taskId, url, label);
+    },
+    updateUrl(
+      projectId: number,
+      taskId: number,
+      urlId: number,
+      url: string,
+      label: string,
+    ): LinkResult {
+      return updateUrlTx(projectId, taskId, urlId, url, label);
+    },
+    removeUrl(projectId: number, taskId: number, urlId: number): LinkResult {
+      return removeUrlTx(projectId, taskId, urlId);
+    },
+  };
+}
+
+/** CLI 向けのタスクレコード（完了済み・プロジェクト情報・日時を含む） */
+export interface CliTaskRecord extends TaskRecord {
+  projectId: number;
+  projectName: string;
+  createdAt: string;
+  doneAt: string | null;
+}
+
+export interface CliTaskListFilter {
+  projectId?: number;
+  stage?: Stage;
+  issue?: IssueRef;
+  pr?: IssueRef;
+  includeDone?: boolean;
+}
+
+export interface CliCreateTaskInput {
+  projectId: number;
+  title: string;
+  stage: Stage;
+  memo: string;
+  issue: IssueRef | null;
+  pr: IssueRef | null;
+}
+
+export type CliCreateTaskResult = { ok: true; id: number } | { ok: false; reason: string };
+export type CliAddUrlResult = { ok: true; url: TaskUrlRecord } | { ok: false; reason: string };
+
+export interface CliTaskStore {
+  getById(id: number): CliTaskRecord | null;
+  list(filter: CliTaskListFilter): CliTaskRecord[];
+  /** 1 トランザクションでタスク作成・ステージ・メモ・Issue/PR 紐づけを行う */
+  createWithOptions(input: CliCreateTaskInput): CliCreateTaskResult;
+  /** 1 トランザクションで Issue / PR の紐づけを付け替える */
+  replaceLink(projectId: number, id: number, kind: LinkKind, ref: IssueRef): LinkResult;
+  /** 関連リンクを追加し、採番されたレコードを返す */
+  addUrl(projectId: number, taskId: number, url: string, label: string): CliAddUrlResult;
+}
+
+interface CliTaskRow extends TaskRow {
+  project_id: number;
+  project_name: string;
+  created_at: string;
+  done_at: string | null;
+}
+
+const CLI_TASK_SELECT = `SELECT t.id, t.project_id, prj.name AS project_name,
+    t.title, t.stage, t.last_computed_stage, t.memo, t.created_at, t.done_at,
+    i.repo AS issue_repo, i.number AS issue_number, p.repo AS pr_repo, p.number AS pr_number
+  FROM tasks t
+  JOIN projects prj ON prj.id = t.project_id
+  LEFT JOIN task_github_links i ON i.task_id = t.id AND i.kind = 'issue'
+  LEFT JOIN task_github_links p ON p.task_id = t.id AND p.kind = 'pr'`;
+
+function toCliRecord(row: CliTaskRow, urls: TaskUrlRecord[]): CliTaskRecord | null {
+  const base = toRecord(row, urls);
+  if (!base) return null;
+  return {
+    ...base,
+    projectId: row.project_id,
+    projectName: row.project_name,
+    createdAt: row.created_at,
+    doneAt: row.done_at,
+  };
+}
+
+export function openCliTaskStore(db: Db): CliTaskStore {
+  const selectById = db.prepare<[number], CliTaskRow>(`${CLI_TASK_SELECT} WHERE t.id = ?`);
+  const selectAll = db.prepare<[], CliTaskRow>(`${CLI_TASK_SELECT} ORDER BY t.id`);
+  const selectAllUrls = db.prepare<[], TaskUrlRow>(
+    'SELECT id, task_id, url, label FROM task_urls ORDER BY id',
+  );
+  const selectUrlsByTask = db.prepare<[number], TaskUrlRow>(
+    'SELECT id, task_id, url, label FROM task_urls WHERE task_id = ? ORDER BY id',
+  );
+  const selectOpenTask = db.prepare<[number, number], { id: number }>(
+    'SELECT id FROM tasks WHERE id = ? AND project_id = ? AND done_at IS NULL',
+  );
+  const insertTask = db.prepare<[number, string, string, string, string]>(
+    'INSERT INTO tasks (project_id, title, stage, memo, created_at) VALUES (?, ?, ?, ?, ?)',
+  );
+  const deleteLink = db.prepare<[number, string]>(
+    'DELETE FROM task_github_links WHERE task_id = ? AND kind = ?',
+  );
+  const insertLink = db.prepare<[number, string, string, number]>(
+    'INSERT INTO task_github_links (task_id, kind, repo, number) VALUES (?, ?, ?, ?)',
+  );
+  const countOpenLinked = db.prepare<[string, string, number], { n: number }>(
+    `SELECT COUNT(*) AS n FROM task_github_links l JOIN tasks t ON t.id = l.task_id
+     WHERE l.kind = ? AND l.repo = ? AND l.number = ? AND t.done_at IS NULL`,
+  );
+  const countOpenLinkedOther = db.prepare<[string, string, number, number], { n: number }>(
+    `SELECT COUNT(*) AS n FROM task_github_links l JOIN tasks t ON t.id = l.task_id
+     WHERE l.kind = ? AND l.repo = ? AND l.number = ? AND t.done_at IS NULL AND t.id != ?`,
+  );
+  const countTaskUrls = db.prepare<[number], { n: number }>(
+    'SELECT COUNT(*) AS n FROM task_urls WHERE task_id = ?',
+  );
+  const insertTaskUrl = db.prepare<[number, string, string, string]>(
+    'INSERT INTO task_urls (task_id, url, label, created_at) VALUES (?, ?, ?, ?)',
+  );
+
+  const createTx = db.transaction((input: CliCreateTaskInput): CliCreateTaskResult => {
+    if (input.memo.length > MAX_MEMO_LENGTH) {
+      return { ok: false, reason: `メモは ${MAX_MEMO_LENGTH} 文字以内で入力してください` };
+    }
+    if (input.issue !== null) {
+      if ((countOpenLinked.get('issue', input.issue.repo, input.issue.number)?.n ?? 0) > 0) {
+        return { ok: false, reason: ALREADY_LINKED };
+      }
+    }
+    if (input.pr !== null) {
+      if ((countOpenLinked.get('pr', input.pr.repo, input.pr.number)?.n ?? 0) > 0) {
+        return { ok: false, reason: ALREADY_LINKED };
+      }
+    }
+    const res = insertTask.run(
+      input.projectId,
+      input.title,
+      input.stage,
+      input.memo,
+      new Date().toISOString(),
+    );
+    const id = Number(res.lastInsertRowid);
+    if (input.issue !== null) {
+      insertLink.run(id, 'issue', input.issue.repo, input.issue.number);
+    }
+    if (input.pr !== null) {
+      insertLink.run(id, 'pr', input.pr.repo, input.pr.number);
+    }
+    return { ok: true, id };
+  });
+
+  const replaceLinkTx = db.transaction(
+    (projectId: number, id: number, kind: LinkKind, ref: IssueRef): LinkResult => {
+      if (!selectOpenTask.get(id, projectId)) return { ok: false, reason: TASK_NOT_FOUND_REASON };
+      if ((countOpenLinkedOther.get(kind, ref.repo, ref.number, id)?.n ?? 0) > 0) {
+        return { ok: false, reason: ALREADY_LINKED };
+      }
+      deleteLink.run(id, kind);
+      insertLink.run(id, kind, ref.repo, ref.number);
+      return { ok: true };
+    },
+  );
+
+  const addUrlTx = db.transaction(
+    (projectId: number, taskId: number, urlInput: string, labelInput: string): CliAddUrlResult => {
+      const checkedUrl = parseTaskUrl(urlInput);
+      if (!checkedUrl.ok) return { ok: false, reason: checkedUrl.reason };
+      const checkedLabel = parseTaskUrlLabel(labelInput);
+      if (!checkedLabel.ok) return { ok: false, reason: checkedLabel.reason };
+      if (!selectOpenTask.get(taskId, projectId)) {
+        return { ok: false, reason: TASK_NOT_FOUND_REASON };
+      }
+      if ((countTaskUrls.get(taskId)?.n ?? 0) >= MAX_TASK_URLS) {
+        return { ok: false, reason: URL_LIMIT_REASON };
+      }
+      const res = insertTaskUrl.run(
+        taskId,
+        checkedUrl.url,
+        checkedLabel.label,
+        new Date().toISOString(),
+      );
+      return {
+        ok: true,
+        url: { id: Number(res.lastInsertRowid), url: checkedUrl.url, label: checkedLabel.label },
+      };
+    },
+  );
+
+  return {
+    getById(id: number): CliTaskRecord | null {
+      const row = selectById.get(id);
+      if (!row) return null;
+      const urls = selectUrlsByTask.all(id).map((u) => ({ id: u.id, url: u.url, label: u.label }));
+      return toCliRecord(row, urls);
+    },
+    list(filter: CliTaskListFilter): CliTaskRecord[] {
+      const urlsByTask = groupUrlsByTask(selectAllUrls.all());
+      const issueRepoLower = filter.issue?.repo.toLowerCase() ?? null;
+      const prRepoLower = filter.pr?.repo.toLowerCase() ?? null;
+      const out: CliTaskRecord[] = [];
+      for (const row of selectAll.all()) {
+        if (filter.projectId !== undefined && row.project_id !== filter.projectId) continue;
+        if (!filter.includeDone && row.done_at !== null) continue;
+        if (filter.stage !== undefined && row.stage !== filter.stage) continue;
+        if (filter.issue !== undefined) {
+          if (
+            row.issue_repo === null ||
+            row.issue_number !== filter.issue.number ||
+            row.issue_repo.toLowerCase() !== issueRepoLower
+          ) {
+            continue;
+          }
+        }
+        if (filter.pr !== undefined) {
+          if (
+            row.pr_repo === null ||
+            row.pr_number !== filter.pr.number ||
+            row.pr_repo.toLowerCase() !== prRepoLower
+          ) {
+            continue;
+          }
+        }
+        const rec = toCliRecord(row, urlsByTask.get(row.id) ?? []);
+        if (rec) out.push(rec);
+      }
+      return out;
+    },
+    createWithOptions(input: CliCreateTaskInput): CliCreateTaskResult {
+      return createTx(input);
+    },
+    replaceLink(projectId: number, id: number, kind: LinkKind, ref: IssueRef): LinkResult {
+      return replaceLinkTx(projectId, id, kind, ref);
+    },
+    addUrl(projectId: number, taskId: number, url: string, label: string): CliAddUrlResult {
+      return addUrlTx(projectId, taskId, url, label);
     },
   };
 }

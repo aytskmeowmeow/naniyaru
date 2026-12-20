@@ -16,6 +16,13 @@ import { STAGES } from './types';
 /** 個別取得（gh issue view / gh pr view）を 1 回の取得で行う上限（Issue と PR の合計） */
 export const LOOKUP_LIMIT = 30;
 
+/** DB に保存されているタスクの関連リンク 1 件（追加順） */
+export interface TaskUrlRecord {
+  id: number;
+  url: string;
+  label: string;
+}
+
 /** DB に保存されている未完了タスク 1 件 */
 export interface TaskRecord {
   id: number;
@@ -27,6 +34,7 @@ export interface TaskRecord {
   memo: string;
   issue: IssueRef | null;
   pr: IssueRef | null;
+  urls: TaskUrlRecord[];
 }
 
 /** 計算ステージ。null は「計算ステージなし」、'unknown' は「状態が分からない」 */
