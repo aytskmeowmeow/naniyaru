@@ -4,7 +4,7 @@
 - 決定日: 2026-12-20
 - 出典: docs/local-tasks「メモ」（Q8）、「完了」（Q4・R6）、docs/tasks-only-board D3（design.md の決定事項）
 - 置き換え元: ADR-0012
-- テスト: 既存（一部）。`src/main/db.test.ts` の `describe('Issue のメモは無い（ADR-0044）')`（Issue を紐づけても外してもタスクのメモが変わらない）と、`describe('版ごとの移行（ADR-0039）')` の新しい DB に `issue_notes` が無いことの確認。未作成: 完了したタスクにメモが残ること
+- テスト: 未作成（一部）。`src/main/db.test.ts` の `describe('Issue のメモは無い（ADR-0044）')`（Issue を紐づけても外してもタスクのメモが変わらない）と、`describe('版ごとの移行（ADR-0039）')` の新しい DB に `issue_notes` が無いことの確認。未作成: 完了したタスクにメモが残ること
 
 ## 決定
 
