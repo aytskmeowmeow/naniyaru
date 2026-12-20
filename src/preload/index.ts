@@ -49,6 +49,15 @@ const api: NaniyaruApi = {
   setTaskMemo(id: number, memo: string): Promise<void> {
     return ipcRenderer.invoke(IPC.tasksSetMemo, id, memo);
   },
+  addTaskUrl(id: number, url: string, label: string): Promise<LinkResult> {
+    return ipcRenderer.invoke(IPC.tasksAddUrl, id, url, label);
+  },
+  updateTaskUrl(id: number, urlId: number, url: string, label: string): Promise<LinkResult> {
+    return ipcRenderer.invoke(IPC.tasksUpdateUrl, id, urlId, url, label);
+  },
+  removeTaskUrl(id: number, urlId: number): Promise<LinkResult> {
+    return ipcRenderer.invoke(IPC.tasksRemoveUrl, id, urlId);
+  },
   completeTask(id: number): Promise<void> {
     return ipcRenderer.invoke(IPC.tasksComplete, id);
   },

@@ -65,12 +65,20 @@ function addMany(tasks: TaskStore, projectId: number, taskId: number, n: number)
   return urlsOf(tasks, projectId, taskId);
 }
 
+/** 配列の i 番目。無ければ例外（noUncheckedIndexedAccess のため） */
+function at<T>(items: readonly T[], i: number): T {
+  const item = items[i];
+  if (item === undefined) throw new Error(`no item at ${i}`);
+  return item;
+}
+
 /** ちょうど len 文字の https: の URL */
 function httpsUrlOfLength(len: number): string {
   const prefix = 'https://example.com/';
   return prefix + 'a'.repeat(len - prefix.length);
 }
 
+// ADR-0048
 describe('関連リンクの保存（受け入れ）', () => {
   it('AC-1: 関連リンクを追加でき、list の urls に追加順で入る', () => {
     const { db, tasks, projectId } = openFixture();
@@ -86,6 +94,7 @@ describe('関連リンクの保存（受け入れ）', () => {
     db.close();
   });
 
+  // ADR-0050・ADR-0051
   it('AC-2: URL とラベルは前後の空白を除いて保存する', () => {
     const { db, tasks, projectId } = openFixture();
     const id = tasks.create(projectId, 't');
@@ -96,6 +105,7 @@ describe('関連リンクの保存（受け入れ）', () => {
     db.close();
   });
 
+  // ADR-0050
   it('AC-3: https 以外・解釈できない URL を拒否する', () => {
     const { db, tasks, projectId } = openFixture();
     const id = tasks.create(projectId, 't');
@@ -113,6 +123,7 @@ describe('関連リンクの保存（受け入れ）', () => {
     db.close();
   });
 
+  // ADR-0050
   it('AC-4: URL は前後の空白を除いて 2,000 文字まで', () => {
     const { db, tasks, projectId } = openFixture();
     const id = tasks.create(projectId, 't');
@@ -129,6 +140,7 @@ describe('関連リンクの保存（受け入れ）', () => {
     db.close();
   });
 
+  // ADR-0051
   it('AC-5: ラベルは前後の空白を除いて 100 文字まで', () => {
     const { db, tasks, projectId } = openFixture();
     const id = tasks.create(projectId, 't');
@@ -146,6 +158,7 @@ describe('関連リンクの保存（受け入れ）', () => {
     db.close();
   });
 
+  // ADR-0050
   it('AC-6: GitHub の URL と同じ URL の重複を受け付け、紐づけ Issue は変わらない', () => {
     const { db, tasks, projectId } = openFixture();
     const id = tasks.create(projectId, 't');
@@ -160,6 +173,7 @@ describe('関連リンクの保存（受け入れ）', () => {
     db.close();
   });
 
+  // ADR-0049
   it('AC-7: 1 タスクに 5 件までで、上限はタスクごと', () => {
     const { db, tasks, projectId } = openFixture();
     const full = tasks.create(projectId, 'full');
@@ -172,11 +186,12 @@ describe('関連リンクの保存（受け入れ）', () => {
     db.close();
   });
 
+  // ADR-0050
   it('AC-8: 関連リンクを編集でき、受け付け条件は追加と同じ', () => {
     const { db, tasks, projectId } = openFixture();
     const id = tasks.create(projectId, 't');
     const before = addMany(tasks, projectId, id, 5);
-    const target = before[2].id;
+    const target = at(before, 2).id;
 
     expect(tasks.updateUrl(projectId, id, target, '  https://example.com/new  ', '')).toEqual({
       ok: true,
@@ -198,12 +213,13 @@ describe('関連リンクの保存（受け入れ）', () => {
   it('AC-9: 関連リンクを削除でき、残りは追加順のまま', () => {
     const { db, tasks, projectId } = openFixture();
     const id = tasks.create(projectId, 't');
-    const [first, second, third] = addMany(tasks, projectId, id, 3);
-    expect(tasks.removeUrl(projectId, id, second.id)).toEqual({ ok: true });
-    expect(urlsOf(tasks, projectId, id)).toEqual([first, third]);
+    const added = addMany(tasks, projectId, id, 3);
+    expect(tasks.removeUrl(projectId, id, at(added, 1).id)).toEqual({ ok: true });
+    expect(urlsOf(tasks, projectId, id)).toEqual([at(added, 0), at(added, 2)]);
     db.close();
   });
 
+  // ADR-0048
   it('AC-10: 完了済み・別プロジェクトのタスクは操作できない', () => {
     const { db, projects, tasks, projectId: p } = openFixture();
     const other = projects.create('beta', []);
@@ -211,17 +227,18 @@ describe('関連リンクの保存（受け入れ）', () => {
     const q = other.id;
 
     const a = tasks.create(p, 'done');
-    const [aLink] = addMany(tasks, p, a, 1);
+    const aLink = at(addMany(tasks, p, a, 1), 0);
     tasks.complete(p, a);
     const b = tasks.create(p, 'open');
     const bBefore = addMany(tasks, p, b, 1);
     const c = tasks.create(q, 'other project');
     const cBefore = addMany(tasks, q, c, 1);
 
-    for (const [taskId, linkId] of [
+    const targets: [number, number][] = [
       [a, aLink.id],
-      [c, cBefore[0].id],
-    ]) {
+      [c, at(cBefore, 0).id],
+    ];
+    for (const [taskId, linkId] of targets) {
       expect(tasks.addUrl(p, taskId, 'https://example.com/z', '').ok).toBe(false);
       expect(tasks.updateUrl(p, taskId, linkId, 'https://example.com/z', '').ok).toBe(false);
       expect(tasks.removeUrl(p, taskId, linkId).ok).toBe(false);
@@ -231,6 +248,7 @@ describe('関連リンクの保存（受け入れ）', () => {
     db.close();
   });
 
+  // ADR-0052
   it('AC-22: そのタスクに無いリンクの編集は失敗し、削除は成功扱いで何も消さない', () => {
     const { db, tasks, projectId } = openFixture();
     const b = tasks.create(projectId, 'b');
@@ -239,7 +257,7 @@ describe('関連リンクの保存（受け入れ）', () => {
     const dBefore = addMany(tasks, projectId, d, 2);
     const missing = Math.max(...[...bBefore, ...dBefore].map((u) => u.id)) + 1000;
 
-    for (const linkId of [dBefore[0].id, missing]) {
+    for (const linkId of [at(dBefore, 0).id, missing]) {
       expect(tasks.updateUrl(projectId, b, linkId, 'https://example.com/z', '').ok).toBe(false);
       expect(tasks.removeUrl(projectId, b, linkId)).toEqual({ ok: true });
     }

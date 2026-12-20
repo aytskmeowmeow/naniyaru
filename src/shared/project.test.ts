@@ -31,6 +31,7 @@ function card(key: string, repo: string | null, stage: Stage): Card {
     task: {
       id: 1,
       memo: '',
+      urls: [],
       issueRef: null,
       issue: null,
       prRef: null,
