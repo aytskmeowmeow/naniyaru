@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { newlyReady } from './stage';
 import { taskKey, type ComputedStage } from './task';
 import {
   buildBoardErrors,
@@ -6,29 +7,10 @@ import {
   MAX_TITLE_LENGTH,
   parseTitle,
   readyKeysToSuppress,
+  remainingLinkSuppressed,
   selectBoardComputed,
-  shouldShowTrayAlert,
 } from './taskOps';
-import type { RepoError } from './types';
-
-// ADR-0029
-describe('shouldShowTrayAlert', () => {
-  it('初回取得前 + エラー（カード 0 件）: true', () => {
-    expect(shouldShowTrayAlert(1, [])).toBe(true);
-  });
-  it('取得後の致命的エラー（Issue カードあり）: false', () => {
-    expect(shouldShowTrayAlert(1, [{ kind: 'issue', aliasKeys: [] }])).toBe(false);
-  });
-  it('Issue 統合のタスクカードだけ: 数えるので false', () => {
-    expect(shouldShowTrayAlert(1, [{ kind: 'task', aliasKeys: ['me/app#1'] }])).toBe(false);
-  });
-  it('タスクカードだけ + エラー: true', () => {
-    expect(shouldShowTrayAlert(1, [{ kind: 'task', aliasKeys: [] }])).toBe(true);
-  });
-  it('エラーなし: false', () => {
-    expect(shouldShowTrayAlert(0, [])).toBe(false);
-  });
-});
+import type { Card, RepoError } from './types';
 
 // ADR-0008
 describe('selectBoardComputed', () => {
@@ -139,7 +121,7 @@ describe('buildBoardErrors', () => {
   });
 });
 
-// ADR-0024
+// ADR-0045
 describe('readyKeysToSuppress', () => {
   it('作成: タスクの key', () => {
     expect(readyKeysToSuppress({ kind: 'create', id: 4 })).toEqual(['task:4']);
@@ -148,14 +130,85 @@ describe('readyKeysToSuppress', () => {
     expect(readyKeysToSuppress({ kind: 'setStage', id: 4, stage: 'ready' })).toEqual(['task:4']);
     expect(readyKeysToSuppress({ kind: 'setStage', id: 4, stage: 'inProgress' })).toEqual([]);
   });
-  it('Issue を外す: その Issue の key。Issue がなければ何も足さない', () => {
-    const issue = { repo: 'me/app', number: 12 };
-    expect(readyKeysToSuppress({ kind: 'unlinkIssue', issue })).toEqual(['me/app#12']);
-    expect(readyKeysToSuppress({ kind: 'unlinkIssue', issue: null })).toEqual([]);
+});
+
+// ADR-0045
+describe('remainingLinkSuppressed', () => {
+  const taskCard = (id: number, unknown: boolean): Pick<Card, 'key' | 'task'> => ({
+    key: `task:${id}`,
+    task: {
+      id,
+      memo: '',
+      issueRef: null,
+      issue: null,
+      prRef: null,
+      pr: null,
+      unknown,
+      computedStage: null,
+      conflict: false,
+      completable: false,
+    },
   });
-  it('完了: 紐づけ Issue の key。Issue がなければ何も足さない', () => {
-    const issue = { repo: 'me/app', number: 12 };
-    expect(readyKeysToSuppress({ kind: 'complete', issue })).toEqual(['me/app#12']);
-    expect(readyKeysToSuppress({ kind: 'complete', issue: null })).toEqual([]);
+
+  it('状態不明（計算ステージが決まっていない）のタスクの key は残す', () => {
+    const out = remainingLinkSuppressed(new Set(['task:1']), [taskCard(1, true)]);
+    expect([...out]).toEqual(['task:1']);
+  });
+
+  it('計算ステージが決まった（unknown が偽の）タスクの key は外す', () => {
+    const out = remainingLinkSuppressed(new Set(['task:1', 'task:2']), [
+      taskCard(1, false),
+      taskCard(2, true),
+    ]);
+    expect([...out]).toEqual(['task:2']);
+  });
+
+  it('カードが無い（完了した）タスクの key は外す', () => {
+    const out = remainingLinkSuppressed(new Set(['task:9']), [taskCard(1, true)]);
+    expect(out.size).toBe(0);
+  });
+
+  it('空なら空', () => {
+    expect(remainingLinkSuppressed(new Set(), [taskCard(1, true)]).size).toBe(0);
+  });
+});
+
+// ADR-0045
+describe('Issue の紐づけで着手可能になったときの通知の抑止', () => {
+  const readyCard = (id: number): Card => ({
+    key: `task:${id}`,
+    aliasKeys: [],
+    task: {
+      id,
+      memo: '',
+      issueRef: null,
+      issue: null,
+      prRef: null,
+      pr: null,
+      unknown: false,
+      computedStage: 'ready',
+      conflict: false,
+      completable: false,
+    },
+    repo: null,
+    number: null,
+    title: `task ${id}`,
+    url: null,
+    stage: 'ready',
+    labels: [],
+    assignees: [],
+    openBlockers: [],
+    blocking: [],
+    prs: [],
+    goal: null,
+    inCycle: false,
+    depSource: 'github',
+  });
+
+  it('抑止中の key を前回の集合と合わせて newlyReady に渡すと、そのタスクは通知されない', () => {
+    const prev = new Set<string>(['task:2']);
+    const pending = new Set<string>(['task:1']);
+    const cards = [readyCard(1), readyCard(2), readyCard(3)];
+    expect(newlyReady(new Set([...prev, ...pending]), cards).map((c) => c.key)).toEqual(['task:3']);
   });
 });

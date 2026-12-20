@@ -3,6 +3,7 @@ import type {
   BlockerPlace,
   BlockerView,
   Card,
+  ComputedIssue,
   DepRef,
   IssueData,
   IssueKey,
@@ -125,10 +126,10 @@ export function toPrView(pr: PrData): PrView {
 }
 
 /**
- * Issue / PR / 依存関係からボードのカードを計算する純粋関数。
+ * Issue / PR / 依存関係から、open の Issue ごとの情報（ステージ・ブロッカー・PR など）を計算する純粋関数。
  * ステージはラベルではなく、依存関係と状態から毎回決める。
  */
-export function computeCards(input: BoardInput): Card[] {
+export function computeIssues(input: BoardInput): ComputedIssue[] {
   const openIssues = new Map<IssueKey, IssueData>();
   for (const issue of input.issues) {
     if (issue.state === 'OPEN') openIssues.set(issueKey(issue.repo, issue.number), issue);
@@ -212,15 +213,12 @@ export function computeCards(input: BoardInput): Card[] {
     }
   }
 
-  const cards: Card[] = [];
+  const computedIssues: ComputedIssue[] = [];
   for (const [key, issue] of openIssues) {
     const prs = (prsByIssue.get(key) ?? []).map(toPrView);
     prs.sort((a, b) => Number(b.ready) - Number(a.ready) || a.number - b.number);
-    cards.push({
+    computedIssues.push({
       key,
-      kind: 'issue',
-      aliasKeys: [],
-      task: null,
       repo: issue.repo,
       number: issue.number,
       title: issue.title,
@@ -238,28 +236,22 @@ export function computeCards(input: BoardInput): Card[] {
   }
 
   const stageOrder = (s: Stage): number => STAGES.indexOf(s);
-  const cardReady = (c: Card): number => (c.prs.some((p) => p.ready) ? 1 : 0);
-  cards.sort(
+  const prReady = (c: ComputedIssue): number => (c.prs.some((p) => p.ready) ? 1 : 0);
+  computedIssues.sort(
     (a, b) =>
       stageOrder(a.stage) - stageOrder(b.stage) ||
-      cardReady(b) - cardReady(a) ||
-      (a.repo ?? '').localeCompare(b.repo ?? '') ||
-      (a.number ?? 0) - (b.number ?? 0),
+      prReady(b) - prReady(a) ||
+      a.repo.localeCompare(b.repo) ||
+      a.number - b.number,
   );
-  return cards;
+  return computedIssues;
 }
 
 /**
  * 前回の「着手可能」集合と比べて、新しく着手可能になったカードを返す。
- * 前回が null（初回取得）のときは通知しない。カードの key と aliasKeys のどれかが
- * 前回の集合にあれば新しくないとみなす（Issue をタスクに統合して key が変わっても通知しない）。
+ * 前回が null（初回取得）のときは通知しない。
  */
 export function newlyReady(prevReadyKeys: ReadonlySet<IssueKey> | null, cards: Card[]): Card[] {
   if (prevReadyKeys === null) return [];
-  return cards.filter(
-    (c) =>
-      c.stage === 'ready' &&
-      !prevReadyKeys.has(c.key) &&
-      !c.aliasKeys.some((k) => prevReadyKeys.has(k)),
-  );
+  return cards.filter((c) => c.stage === 'ready' && !prevReadyKeys.has(c.key));
 }

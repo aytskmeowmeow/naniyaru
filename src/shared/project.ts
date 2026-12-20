@@ -1,4 +1,4 @@
-import { buildBoardErrors, shouldShowTrayAlert, type BoardErrorInput } from './taskOps';
+import { buildBoardErrors, type BoardErrorInput } from './taskOps';
 import type { BlockerView, Card, RepoError } from './types';
 
 /** プロジェクト名の最大文字数 */
@@ -149,35 +149,6 @@ export function findRepoOwner<T extends { repos: readonly string[] }>(
   return projects.find((p) => p.repos.some((r) => repoKey(r) === key)) ?? null;
 }
 
-/** 通知候補から、通知を抑止中のリポジトリのカードを除く（Issue の無いタスクカードは残す） */
-export function excludeSuppressedRepos<T extends Pick<Card, 'repo'>>(
-  cards: readonly T[],
-  suppressRepos: ReadonlySet<string>,
-): T[] {
-  if (suppressRepos.size === 0) return [...cards];
-  const keys = new Set([...suppressRepos].map(repoKey));
-  return cards.filter((c) => c.repo === null || !keys.has(repoKey(c.repo)));
-}
-
-/**
- * 取得が終わった後も抑止を続けるリポジトリ。
- * その回の fetchAll に渡し（requested）、Issue 一覧の取得に成功した（issueRepos）ものだけを外す
- */
-export function remainingSuppressedRepos(
-  suppressRepos: ReadonlySet<string>,
-  requested: readonly string[],
-  issueRepos: readonly string[],
-): Set<string> {
-  const requestedKeys = new Set(requested.map(repoKey));
-  const okKeys = new Set(issueRepos.map(repoKey));
-  const out = new Set<string>();
-  for (const repo of suppressRepos) {
-    const key = repoKey(repo);
-    if (!(requestedKeys.has(key) && okKeys.has(key))) out.add(repo);
-  }
-  return out;
-}
-
 /** 全プロジェクトの「着手可能」の合計 */
 export function sumReady(snapshots: readonly { cards: readonly Pick<Card, 'stage'>[] }[]): number {
   let n = 0;
@@ -186,22 +157,20 @@ export function sumReady(snapshots: readonly { cards: readonly Pick<Card, 'stage
 }
 
 /**
- * メニューバーを「着手 !」にするか。
- * プロジェクトが 0 件なら、全体のエラー（globalErrorCount）があるときだけ（ADR-0029）。
- * 1 件以上なら globalErrorCount は見ず、どれかのプロジェクトで shouldShowTrayAlert が真、
- * またはボード外のブロッカーのあるカードがあるとき（ADR-0029）
+ * メニューバーを「着手 !」にするか（ADR-0046）。
+ * プロジェクトが 0 件なら、全体のエラー（globalErrorCount）があるときだけ。
+ * 1 件以上なら globalErrorCount は見ず、どれかのプロジェクトで gh での取得が失敗した（fetchFailed）、
+ * またはボード外のブロッカーのあるカードがあるとき。警告だけでは出さない
  */
 export function shouldShowProjectsTrayAlert(
   projects: readonly {
-    errorCount: number;
-    cards: readonly Pick<Card, 'kind' | 'aliasKeys' | 'openBlockers'>[];
+    fetchFailed: boolean;
+    cards: readonly Pick<Card, 'openBlockers'>[];
   }[],
   globalErrorCount: number,
 ): boolean {
   if (projects.length === 0) return globalErrorCount > 0;
-  return projects.some(
-    (p) => shouldShowTrayAlert(p.errorCount, p.cards) || countOffBoardBlockerCards(p.cards) > 0,
-  );
+  return projects.some((p) => p.fetchFailed || countOffBoardBlockerCards(p.cards) > 0);
 }
 
 /**

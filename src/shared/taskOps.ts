@@ -1,5 +1,4 @@
-import { issueKey } from './parse';
-import type { Card, IssueKey, IssueRef, RepoError, Stage } from './types';
+import type { Card, IssueKey, RepoError, Stage } from './types';
 import { taskKey, type ComputedStage, type TaskRecord } from './task';
 
 export const MAX_TITLE_LENGTH = 200;
@@ -48,18 +47,6 @@ export function buildBoardErrors(input: BoardErrorInput): RepoError[] {
 }
 
 /**
- * メニューバーを「着手 !」にするか。エラーがあり、GitHub 由来のカードが 1 枚もないとき true。
- * タスクカードは DB から常に出るので数えない（Issue を統合したタスクカードは数える）
- */
-export function shouldShowTrayAlert(
-  errorCount: number,
-  cards: readonly Pick<Card, 'kind' | 'aliasKeys'>[],
-): boolean {
-  const githubCards = cards.filter((c) => c.kind === 'issue' || c.aliasKeys.length > 0);
-  return errorCount > 0 && githubCards.length === 0;
-}
-
-/**
  * ボードの組み立てに使う計算ステージ。
  * 致命的エラーの回は、紐づけのあるタスクだけ 'unknown'、紐づけの無いタスクは null（計算ステージなし）。
  * それ以外の回は通常の計算結果をそのまま使う
@@ -79,23 +66,27 @@ export function selectBoardComputed(
 
 /** 通知を抑止する（前回の「着手可能」集合へ足す）操作 */
 export type ReadyNoticeOp =
-  | { kind: 'create'; id: number }
-  | { kind: 'setStage'; id: number; stage: Stage }
-  | { kind: 'unlinkIssue'; issue: IssueRef | null }
-  | { kind: 'complete'; issue: IssueRef | null };
+  { kind: 'create'; id: number } | { kind: 'setStage'; id: number; stage: Stage };
 
-/**
- * 自分の操作で「着手可能」になりうるカードの key のうち、通知しないものを返す。
- * 作成 / 手動で着手可能へ: タスクの key。Issue を外す / 完了: その Issue の key（Issue のカードが戻るため）
- */
+/** 自分の操作で「着手可能」になりうるカードの key のうち、通知しないものを返す（作成 / 手動で着手可能へ） */
 export function readyKeysToSuppress(op: ReadyNoticeOp): IssueKey[] {
   switch (op.kind) {
     case 'create':
       return [taskKey(op.id)];
     case 'setStage':
       return op.stage === 'ready' ? [taskKey(op.id)] : [];
-    case 'unlinkIssue':
-    case 'complete':
-      return op.issue ? [issueKey(op.issue.repo, op.issue.number)] : [];
   }
+}
+
+/**
+ * Issue の紐づけで通知を抑止しているカードの key のうち、取得が終わった後も抑止を続けるもの（ADR-0045）。
+ * 計算ステージがまだ決まっていない（task.unknown が真の）カードだけを残す。
+ * 決まった回は、同じ回の reconcile でステージが動き済みなので外す。カードが無い（完了した）key も外す
+ */
+export function remainingLinkSuppressed(
+  pending: ReadonlySet<IssueKey>,
+  cards: readonly Pick<Card, 'key' | 'task'>[],
+): Set<IssueKey> {
+  const unknownKeys = new Set(cards.filter((c) => c.task.unknown).map((c) => c.key));
+  return new Set([...pending].filter((key) => unknownKeys.has(key)));
 }

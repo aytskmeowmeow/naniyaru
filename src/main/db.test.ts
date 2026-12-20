@@ -5,7 +5,6 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   openDatabase,
-  openNotesStore,
   openProjectStore,
   openTaskStore,
   readStageNames,
@@ -13,75 +12,9 @@ import {
   type ProjectStore,
   type TaskStore,
 } from './db';
-import { mergeMemo } from '../shared/task';
 
 /** 移行の最新の版 */
-const LATEST_VERSION = 2;
-const BACKUP_NAME = 'naniyaru.v1-backup.db';
-
-/** 版 1 の DB のスキーマ（版 1 の migrateToV1 が作ったテーブル）。過去の版なので変わらない */
-const V1_SCHEMA = `
-  CREATE TABLE issue_notes (
-    repo TEXT NOT NULL,
-    issue_number INTEGER NOT NULL,
-    memo TEXT NOT NULL DEFAULT '',
-    PRIMARY KEY (repo, issue_number)
-  );
-  CREATE TABLE tasks (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    title TEXT NOT NULL,
-    stage TEXT NOT NULL,
-    last_computed_stage TEXT,
-    memo TEXT NOT NULL DEFAULT '',
-    issue_repo TEXT,
-    issue_number INTEGER,
-    pr_repo TEXT,
-    pr_number INTEGER,
-    created_at TEXT NOT NULL,
-    done_at TEXT,
-    project_id INTEGER
-  );
-  CREATE UNIQUE INDEX tasks_open_issue ON tasks (issue_repo, issue_number)
-    WHERE done_at IS NULL AND issue_repo IS NOT NULL;
-  CREATE UNIQUE INDEX tasks_open_pr ON tasks (pr_repo, pr_number)
-    WHERE done_at IS NULL AND pr_repo IS NOT NULL;
-  CREATE TABLE projects (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL UNIQUE,
-    created_at TEXT NOT NULL
-  );
-  CREATE TABLE project_repos (
-    project_id INTEGER NOT NULL,
-    repo TEXT NOT NULL COLLATE NOCASE UNIQUE,
-    added_at TEXT NOT NULL
-  );
-  CREATE TABLE archived_projects (
-    id INTEGER PRIMARY KEY,
-    name TEXT NOT NULL,
-    repos TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    archived_at TEXT NOT NULL
-  );
-  CREATE TABLE archived_tasks (
-    id INTEGER PRIMARY KEY,
-    project_id INTEGER NOT NULL,
-    title TEXT NOT NULL,
-    stage TEXT NOT NULL,
-    last_computed_stage TEXT,
-    memo TEXT NOT NULL DEFAULT '',
-    issue_repo TEXT,
-    issue_number INTEGER,
-    pr_repo TEXT,
-    pr_number INTEGER,
-    created_at TEXT NOT NULL,
-    done_at TEXT,
-    archived_at TEXT NOT NULL
-  );
-  CREATE TABLE app_state (
-    key TEXT PRIMARY KEY,
-    value TEXT NOT NULL
-  );
-`;
+const LATEST_VERSION = 1;
 
 const T = '2026-01-01T00:00:00.000Z';
 
@@ -97,15 +30,6 @@ afterEach((): void => {
 
 function dbPath(): string {
   return path.join(dir, 'naniyaru.db');
-}
-
-/** 版 1 の DB を作り、seed で行を入れて閉じる */
-function createV1Db(seed: (raw: Database.Database) => void = (): void => {}): void {
-  const raw = new Database(dbPath());
-  raw.exec(V1_SCHEMA);
-  seed(raw);
-  raw.pragma('user_version = 1');
-  raw.close();
 }
 
 /** 移行を通さずに DB を開く（移行の失敗後の中身を見る用） */
@@ -161,16 +85,9 @@ function openFixture(repos: readonly string[] = ['me/api', 'me/web']): Fixture {
 }
 
 describe('DB: 移行', () => {
-  // ADR-0039
+  // ADR-0039, ADR-0047
   describe('版ごとの移行（ADR-0039）', () => {
     it('新しい空の DB（版 0）を最新の版まで移行する', () => {
-      const db = openDatabase(dir);
-      expect(userVersion(db)).toBe(LATEST_VERSION);
-      db.close();
-    });
-
-    it('版 1 の DB を最新の版まで移行する', () => {
-      createV1Db();
       const db = openDatabase(dir);
       expect(userVersion(db)).toBe(LATEST_VERSION);
       db.close();
@@ -194,137 +111,31 @@ describe('DB: 移行', () => {
           .map((t) => t.title),
       ).toEqual(['task']);
       db.close();
-      // 版 2 の段の前処理（バックアップ）も走らない
-      expect(fs.existsSync(path.join(dir, BACKUP_NAME))).toBe(false);
     });
-  });
 
-  // ADR-0040
-  describe('版 2 への移行で使えない行を片付ける（ADR-0040）', () => {
-    function seedUnusableRows(raw: Database.Database): void {
-      raw.exec(`INSERT INTO projects (id, name, created_at) VALUES (1, 'p1', '${T}')`);
-      raw.exec(
-        `INSERT INTO archived_projects (id, name, repos, created_at, archived_at)
-         VALUES (10, 'old', '[]', '${T}', '${T}')`,
-      );
-      raw.exec(`INSERT INTO project_repos (project_id, repo, added_at) VALUES
-        (1, 'me/api', '${T}'), (99, 'me/ghost', '${T}')`);
-      raw.exec(`INSERT INTO tasks (id, project_id, title, stage, last_computed_stage, created_at) VALUES
-        (1, 1, 'bad stage', 'bogus', 'nope', '${T}'),
-        (2, NULL, 'no project', 'ready', NULL, '${T}'),
-        (3, 99, 'missing project', 'ready', NULL, '${T}'),
-        (4, 1, 'good', 'inProgress', 'mergeWait', '${T}')`);
-      raw.exec(`INSERT INTO archived_tasks (id, project_id, title, stage, created_at, archived_at) VALUES
-        (5, 10, 'archived ok', 'whatever', '${T}', '${T}'),
-        (6, 77, 'archived orphan', 'ready', '${T}', '${T}')`);
-    }
-
-    it('使えない行を消し・寄せ、消えない行は残す。外部キー違反で失敗しない', () => {
-      createV1Db(seedUnusableRows);
+    // ADR-0044, ADR-0047
+    it('新しい DB に issue_notes テーブルが無い', () => {
       const db = openDatabase(dir);
-
-      const tasks = db
-        .prepare<[], { id: number; stage: string; last_computed_stage: string | null }>(
-          'SELECT id, stage, last_computed_stage FROM tasks ORDER BY id',
-        )
-        .all();
-      expect(tasks).toEqual([
-        // 5 値以外の stage は ready、5 値以外の last_computed_stage は NULL
-        { id: 1, stage: 'ready', last_computed_stage: null },
-        // project_id が NULL（2）・存在しないプロジェクト（3）のタスクは消える
-        { id: 4, stage: 'inProgress', last_computed_stage: 'mergeWait' },
-      ]);
-
-      const repos = db
-        .prepare<[], { repo: string }>('SELECT repo FROM project_repos ORDER BY rowid')
-        .all();
-      expect(repos.map((r) => r.repo)).toEqual(['me/api']);
-
-      const archived = db
-        .prepare<[], { id: number; stage: string }>(
-          'SELECT id, stage FROM archived_tasks ORDER BY id',
-        )
-        .all();
-      // アーカイブ側の stage は寄せない（外部キーが無い。ADR-0033）
-      expect(archived).toEqual([{ id: 5, stage: 'whatever' }]);
-
-      expect(db.pragma('foreign_key_check')).toEqual([]);
+      expect(tableNames(db)).not.toContain('issue_notes');
       db.close();
-    });
-  });
-
-  // ADR-0041
-  describe('版 2 への移行の前のバックアップ（ADR-0041）', () => {
-    const backupPath = (): string => path.join(dir, BACKUP_NAME);
-
-    it('版 1 の DB を開くと、移行前の中身のバックアップが同じフォルダにできる', () => {
-      createV1Db((raw) => {
-        raw.exec(`INSERT INTO projects (id, name, created_at) VALUES (1, 'p1', '${T}')`);
-        raw.exec(`INSERT INTO tasks (id, project_id, title, stage, issue_repo, issue_number, created_at)
-          VALUES (1, 1, 'task', 'ready', 'me/api', 3, '${T}')`);
-      });
-      openDatabase(dir).close();
-
-      const backup = openRaw(backupPath());
-      expect(userVersion(backup)).toBe(1);
-      expect(columns(backup, 'tasks')).toContain('issue_repo');
-      expect(
-        backup.prepare<[], { issue_repo: string }>('SELECT issue_repo FROM tasks').get(),
-      ).toEqual({ issue_repo: 'me/api' });
-      backup.close();
-    });
-
-    it('バックアップがすでにあれば上書きしない', () => {
-      createV1Db();
-      fs.writeFileSync(backupPath(), 'existing');
-      openDatabase(dir).close();
-      expect(fs.readFileSync(backupPath(), 'utf8')).toBe('existing');
-    });
-
-    it('新しい空の DB ではバックアップを作らない', () => {
-      openDatabase(dir).close();
-      expect(fs.existsSync(backupPath())).toBe(false);
-    });
-
-    it('複製に失敗したら移行が走らず、DB は版 1 のまま残る', () => {
-      createV1Db();
-      // 一時ファイルの場所に中身のあるフォルダを置き、複製の準備で失敗させる
-      const tmp = `${backupPath()}.tmp`;
-      fs.mkdirSync(tmp);
-      fs.writeFileSync(path.join(tmp, 'x'), 'x');
-
-      expect(() => openDatabase(dir)).toThrow();
-
-      const raw = openRaw();
-      expect(userVersion(raw)).toBe(1);
-      expect(columns(raw, 'tasks')).toContain('issue_repo');
-      raw.close();
-      expect(fs.existsSync(backupPath())).toBe(false);
     });
   });
 
   // ADR-0042
   describe('移行の失敗（ADR-0042）', () => {
     it('移行が失敗したら、DB は失敗した段の前の版のまま残る（部分的に反映されない）', () => {
-      createV1Db((raw) => {
-        raw.exec(`INSERT INTO projects (id, name, created_at) VALUES (1, 'p1', '${T}')`);
-        raw.exec(`INSERT INTO tasks (id, project_id, title, stage, created_at)
-          VALUES (1, 1, 'task', 'ready', '${T}')`);
-        // 版 2 の段が作る stages を先に置いて、段の途中で失敗させる
-        raw.exec('CREATE TABLE stages (name TEXT PRIMARY KEY)');
-      });
+      // 版 0 の DB に、版 1 の段の最後に作られる app_state を先に置いて、段の最後の文で失敗させる
+      const raw = new Database(dbPath());
+      raw.exec('CREATE TABLE app_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+      raw.close();
 
       expect(() => openDatabase(dir)).toThrow();
 
-      const raw = openRaw();
-      expect(userVersion(raw)).toBe(1);
-      const tables = tableNames(raw);
-      expect(tables).toContain('tasks');
-      expect(tables).not.toContain('tasks_v1');
-      expect(tables).not.toContain('task_github_links');
-      expect(columns(raw, 'tasks')).toContain('issue_repo');
-      expect(raw.prepare('SELECT COUNT(*) AS n FROM tasks').get()).toEqual({ n: 1 });
-      raw.close();
+      const after = openRaw();
+      expect(userVersion(after)).toBe(0);
+      // 段で先に作られるはずのテーブルは残らず、先に置いた app_state だけが残る
+      expect(tableNames(after)).toEqual(['app_state']);
+      after.close();
     });
   });
 });
@@ -334,17 +145,10 @@ describe('DB: スキーマ', () => {
   describe('stages マスタ（ADR-0033）', () => {
     const FIVE = ['assigned', 'inProgress', 'mergeWait', 'ready', 'waiting'];
 
-    it('新しい DB と版 1 からの移行後に 5 つのステージが入る', () => {
+    it('新しい DB に 5 つのステージが入る', () => {
       const fresh = openDatabase(dir);
       expect(readStageNames(fresh).sort()).toEqual(FIVE);
       fresh.close();
-
-      fs.rmSync(dir, { recursive: true, force: true });
-      fs.mkdirSync(dir);
-      createV1Db();
-      const migrated = openDatabase(dir);
-      expect(readStageNames(migrated).sort()).toEqual(FIVE);
-      migrated.close();
     });
 
     it('tasks.stage に stages に無い値を入れると外部キー違反になる', () => {
@@ -428,17 +232,10 @@ describe('DB: スキーマ', () => {
         .get()?.notnull;
     }
 
-    it('新しい DB でも版 1 からの移行後でも NOT NULL', () => {
+    it('新しい DB では NOT NULL', () => {
       const fresh = openDatabase(dir);
       expect(projectIdNotNull(fresh)).toBe(1);
       fresh.close();
-
-      fs.rmSync(dir, { recursive: true, force: true });
-      fs.mkdirSync(dir);
-      createV1Db();
-      const migrated = openDatabase(dir);
-      expect(projectIdNotNull(migrated)).toBe(1);
-      migrated.close();
     });
 
     it('NULL を入れると失敗する', () => {
@@ -475,20 +272,19 @@ describe('DB: スキーマ', () => {
 
   // ADR-0037
   describe('リンク用のテーブル（ADR-0037）', () => {
-    it('版 1 の Issue / PR の 4 列が task_github_links に写り、tasks に残らない', () => {
-      createV1Db((raw) => {
-        raw.exec(`INSERT INTO projects (id, name, created_at) VALUES (1, 'p1', '${T}')`);
-        raw.exec(`INSERT INTO tasks (id, project_id, title, stage, issue_repo, issue_number,
-            pr_repo, pr_number, created_at) VALUES
-          (1, 1, 'both', 'ready', 'me/api', 3, 'me/web', 4, '${T}'),
-          (2, 1, 'issue only', 'ready', 'me/api', 5, NULL, NULL, '${T}'),
-          (3, 1, 'none', 'ready', NULL, NULL, NULL, NULL, '${T}')`);
-        raw.exec(`INSERT INTO archived_projects (id, name, repos, created_at, archived_at)
-          VALUES (10, 'old', '[]', '${T}', '${T}')`);
-        raw.exec(`INSERT INTO archived_tasks (id, project_id, title, stage, pr_repo, pr_number,
-            created_at, archived_at) VALUES (8, 10, 'archived', 'ready', 'me/web', 9, '${T}', '${T}')`);
-      });
-      const db = openDatabase(dir);
+    it('tasks / archived_tasks に Issue / PR の列が無く、紐づけが task_github_links に入って一覧で取れる', () => {
+      const { db, tasks, projectId } = openFixture();
+      for (const col of ['issue_repo', 'issue_number', 'pr_repo', 'pr_number']) {
+        expect(columns(db, 'tasks')).not.toContain(col);
+        expect(columns(db, 'archived_tasks')).not.toContain(col);
+      }
+
+      const both = tasks.create(projectId, 'both');
+      const issueOnly = tasks.create(projectId, 'issue only');
+      const none = tasks.create(projectId, 'none');
+      tasks.linkIssue(projectId, both, { repo: 'me/api', number: 3 });
+      tasks.linkPr(projectId, both, { repo: 'me/web', number: 4 });
+      tasks.linkIssue(projectId, issueOnly, { repo: 'me/api', number: 5 });
 
       expect(
         db
@@ -497,27 +293,15 @@ describe('DB: スキーマ', () => {
           )
           .all(),
       ).toEqual([
-        { task_id: 1, kind: 'issue', repo: 'me/api', number: 3 },
-        { task_id: 1, kind: 'pr', repo: 'me/web', number: 4 },
-        { task_id: 2, kind: 'issue', repo: 'me/api', number: 5 },
+        { task_id: both, kind: 'issue', repo: 'me/api', number: 3 },
+        { task_id: both, kind: 'pr', repo: 'me/web', number: 4 },
+        { task_id: issueOnly, kind: 'issue', repo: 'me/api', number: 5 },
       ]);
-      expect(
-        db.prepare('SELECT task_id, kind, repo, number FROM archived_task_github_links').all(),
-      ).toEqual([{ task_id: 8, kind: 'pr', repo: 'me/web', number: 9 }]);
-      for (const col of ['issue_repo', 'issue_number', 'pr_repo', 'pr_number']) {
-        expect(columns(db, 'tasks')).not.toContain(col);
-        expect(columns(db, 'archived_tasks')).not.toContain(col);
-      }
-
-      // 読み出し: ステージの計算・カードの統合に使う repo と number が取れる
-      expect(
-        openTaskStore(db)
-          .list(1)
-          .map((t) => ({ id: t.id, issue: t.issue, pr: t.pr })),
-      ).toEqual([
-        { id: 1, issue: { repo: 'me/api', number: 3 }, pr: { repo: 'me/web', number: 4 } },
-        { id: 2, issue: { repo: 'me/api', number: 5 }, pr: null },
-        { id: 3, issue: null, pr: null },
+      // 読み出し: ステージの計算・カードに載せる Issue の情報に使う repo と number が取れる
+      expect(tasks.list(projectId).map((t) => ({ id: t.id, issue: t.issue, pr: t.pr }))).toEqual([
+        { id: both, issue: { repo: 'me/api', number: 3 }, pr: { repo: 'me/web', number: 4 } },
+        { id: issueOnly, issue: { repo: 'me/api', number: 5 }, pr: null },
+        { id: none, issue: null, pr: null },
       ]);
       db.close();
     });
@@ -738,46 +522,18 @@ describe('DB: タスク', () => {
     });
   });
 
-  // ADR-0012
-  describe('メモの移し替え（ADR-0012）', () => {
-    it('Issue を紐づけると Issue のメモがタスクのメモへ移り、Issue 側から消える', () => {
+  // ADR-0044
+  describe('Issue のメモは無い（ADR-0044）', () => {
+    it('Issue を紐づけてもタスクのメモは変わらない', () => {
       const { db, tasks, projectId } = openFixture();
-      const notes = openNotesStore(db);
-      notes.set('me/api', 1, 'issue memo');
       const id = tasks.create(projectId, 'task');
       tasks.setMemo(projectId, id, 'task memo');
 
       expect(tasks.linkIssue(projectId, id, { repo: 'me/api', number: 1 })).toEqual({ ok: true });
-      expect(tasks.list(projectId)[0]?.memo).toBe(mergeMemo('task memo', 'issue memo'));
-      expect(notes.getAll()).toEqual({});
-      db.close();
-    });
-
-    it('紐付けを外してもメモはタスクに残り、Issue のメモは戻らない', () => {
-      const { db, tasks, projectId } = openFixture();
-      const notes = openNotesStore(db);
-      notes.set('me/api', 1, 'issue memo');
-      const id = tasks.create(projectId, 'task');
-      tasks.linkIssue(projectId, id, { repo: 'me/api', number: 1 });
+      expect(tasks.list(projectId)[0]?.memo).toBe('task memo');
 
       tasks.linkIssue(projectId, id, null);
-      expect(tasks.list(projectId)[0]).toMatchObject({ issue: null, memo: 'issue memo' });
-      expect(notes.getAll()).toEqual({});
-      db.close();
-    });
-
-    it('完了にしてもメモはタスクに残り、Issue のメモは戻らない', () => {
-      const { db, tasks, projectId } = openFixture();
-      const notes = openNotesStore(db);
-      notes.set('me/api', 1, 'issue memo');
-      const id = tasks.create(projectId, 'task');
-      tasks.linkIssue(projectId, id, { repo: 'me/api', number: 1 });
-
-      tasks.complete(projectId, id);
-      expect(db.prepare('SELECT memo FROM tasks WHERE id = ?').get(id)).toEqual({
-        memo: 'issue memo',
-      });
-      expect(notes.getAll()).toEqual({});
+      expect(tasks.list(projectId)[0]).toMatchObject({ issue: null, memo: 'task memo' });
       db.close();
     });
   });

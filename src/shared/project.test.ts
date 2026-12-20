@@ -4,7 +4,6 @@ import {
   countOffBoardBlockerCards,
   dedupeRepos,
   markOffBoardBlockers,
-  excludeSuppressedRepos,
   filterByRepos,
   findRepoOwner,
   parseOpenProjectIds,
@@ -14,25 +13,33 @@ import {
   planConfigImport,
   projectDeleteBlockedReason,
   projectDeleteConfirmText,
-  remainingSuppressedRepos,
   repoRemovalBlockedReason,
   resolveLastOpenedProject,
   shouldShowProjectsTrayAlert,
   sumReady,
 } from './project';
-import { newlyReady } from './stage';
 import type { BlockerView, Card, Stage } from './types';
 
-function card(key: string, repo: string | null, stage: Stage, kind: Card['kind'] = 'issue'): Card {
+function card(key: string, repo: string | null, stage: Stage): Card {
   return {
     key,
-    kind,
     aliasKeys: [],
     repo,
     number: repo === null ? null : 1,
     title: key,
     url: null,
-    task: null,
+    task: {
+      id: 1,
+      memo: '',
+      issueRef: null,
+      issue: null,
+      prRef: null,
+      pr: null,
+      unknown: false,
+      computedStage: null,
+      conflict: false,
+      completable: false,
+    },
     stage,
     labels: [],
     assignees: [],
@@ -244,64 +251,13 @@ describe('findRepoOwner', () => {
   });
 });
 
-// ADR-0024
-describe('excludeSuppressedRepos', () => {
-  it('抑止中のリポジトリのカードだけを除く（大文字小文字を区別しない）', () => {
-    const cards = [
-      card('me/app#1', 'me/app', 'ready'),
-      card('me/new#1', 'me/new', 'ready'),
-      card('task:1', null, 'ready', 'task'),
-    ];
-    const out = excludeSuppressedRepos(cards, new Set(['Me/New']));
-    expect(out.map((c) => c.key)).toEqual(['me/app#1', 'task:1']);
-  });
-
-  it('抑止が空ならそのまま', () => {
-    const cards = [card('me/app#1', 'me/app', 'ready')];
-    expect(excludeSuppressedRepos(cards, new Set())).toEqual(cards);
-  });
-
-  it('抑止した回の ready カードも prevReadyKeys に入れれば、次の回に通知されない', () => {
-    const suppress = new Set(['me/new']);
-    const round1 = [card('me/app#1', 'me/app', 'waiting'), card('me/new#1', 'me/new', 'ready')];
-    // 1 回目（2 回目以降の取得）: 抑止したリポジトリのカードは通知候補から除く
-    const prev0 = new Set<string>();
-    expect(newlyReady(prev0, excludeSuppressedRepos(round1, suppress))).toEqual([]);
-    // prevReadyKeys は抑止したものを含む全カードから作る
-    const prev1 = new Set(round1.filter((c) => c.stage === 'ready').map((c) => c.key));
-    // 2 回目: 抑止は解除済み。前回から ready だった me/new#1 は通知されず、新しく ready の me/app#1 だけ
-    const round2 = [card('me/app#1', 'me/app', 'ready'), card('me/new#1', 'me/new', 'ready')];
-    expect(newlyReady(prev1, excludeSuppressedRepos(round2, new Set())).map((c) => c.key)).toEqual([
-      'me/app#1',
-    ]);
-  });
-});
-
-// ADR-0024
-describe('remainingSuppressedRepos', () => {
-  it('その回に渡し、Issue 一覧の取得に成功したリポジトリだけを外す', () => {
-    const out = remainingSuppressedRepos(new Set(['me/a', 'me/b']), ['me/a', 'me/b'], ['me/a']);
-    expect([...out]).toEqual(['me/b']);
-  });
-
-  it('取得中に追加された（その回に渡していない）リポジトリは残す', () => {
-    const out = remainingSuppressedRepos(new Set(['me/new']), ['me/app'], ['me/app']);
-    expect([...out]).toEqual(['me/new']);
-  });
-
-  it('大文字小文字を区別しない', () => {
-    const out = remainingSuppressedRepos(new Set(['Me/App']), ['me/app'], ['ME/APP']);
-    expect(out.size).toBe(0);
-  });
-});
-
 // ADR-0023
 describe('sumReady', () => {
   it('全プロジェクトの着手可能を合計する', () => {
     expect(
       sumReady([
         { cards: [card('a#1', 'a/a', 'ready'), card('a#2', 'a/a', 'waiting')] },
-        { cards: [card('b#1', 'b/b', 'ready'), card('task:1', null, 'ready', 'task')] },
+        { cards: [card('b#1', 'b/b', 'ready'), card('task:1', null, 'ready')] },
       ]),
     ).toBe(3);
   });
@@ -311,29 +267,28 @@ describe('sumReady', () => {
   });
 });
 
-// ADR-0029
+// ADR-0046
 describe('shouldShowProjectsTrayAlert', () => {
-  const issueCard = card('me/app#1', 'me/app', 'ready');
-  const taskCard = card('task:1', null, 'ready', 'task');
+  const taskCard = card('task:1', null, 'ready');
 
-  it('エラーがあり GitHub のカードが 0 枚のプロジェクトが 1 つでもあれば真', () => {
+  it('gh での取得が失敗したプロジェクトが 1 つでもあれば真（カードの件数に関係なく）', () => {
     expect(
       shouldShowProjectsTrayAlert(
         [
-          { errorCount: 0, cards: [issueCard] },
-          { errorCount: 1, cards: [taskCard] },
+          { fetchFailed: false, cards: [taskCard] },
+          { fetchFailed: true, cards: [taskCard] },
         ],
         0,
       ),
     ).toBe(true);
   });
 
-  it('全プロジェクトに GitHub のカードがあれば、エラーがあっても偽', () => {
+  it('取得の失敗もボード外のブロッカーも無ければ、カードが 0 件でも偽（警告だけでは出さない）', () => {
     expect(
       shouldShowProjectsTrayAlert(
         [
-          { errorCount: 2, cards: [issueCard] },
-          { errorCount: 1, cards: [issueCard] },
+          { fetchFailed: false, cards: [] },
+          { fetchFailed: false, cards: [taskCard] },
         ],
         0,
       ),
@@ -341,10 +296,10 @@ describe('shouldShowProjectsTrayAlert', () => {
   });
 
   it('1 件以上あるときは、全体のエラー件数だけでは真にならない', () => {
-    expect(shouldShowProjectsTrayAlert([{ errorCount: 0, cards: [] }], 2)).toBe(false);
+    expect(shouldShowProjectsTrayAlert([{ fetchFailed: false, cards: [] }], 2)).toBe(false);
   });
 
-  it('プロジェクト 0 件で全体のエラーがあれば真、無ければ偽（ADR-0029）', () => {
+  it('プロジェクト 0 件で全体のエラーがあれば真、無ければ偽（ADR-0046）', () => {
     expect(shouldShowProjectsTrayAlert([], 1)).toBe(true);
     expect(shouldShowProjectsTrayAlert([], 0)).toBe(false);
   });
@@ -451,19 +406,19 @@ describe('buildProjectErrors', () => {
   });
 });
 
-// ADR-0029, ADR-0030
+// ADR-0046, ADR-0030
 describe('shouldShowProjectsTrayAlert（ボード外のブロッカー）', () => {
-  it('GitHub のカードがあっても、ボード外のブロッカーのカードがあれば真', () => {
+  it('取得に成功していても、ボード外のブロッカーのカードがあれば真', () => {
     const off = withBlockers(card('me/app#1', 'me/app', 'waiting'), [
       blockerOf('o/x', 1, 'offBoard'),
     ]);
-    expect(shouldShowProjectsTrayAlert([{ errorCount: 1, cards: [off] }], 0)).toBe(true);
+    expect(shouldShowProjectsTrayAlert([{ fetchFailed: false, cards: [off] }], 0)).toBe(true);
   });
 
   it('external のブロッカーだけなら偽', () => {
     const ext = withBlockers(card('me/app#1', 'me/app', 'waiting'), [
       blockerOf('me/app', 150, 'external'),
     ]);
-    expect(shouldShowProjectsTrayAlert([{ errorCount: 1, cards: [ext] }], 0)).toBe(false);
+    expect(shouldShowProjectsTrayAlert([{ fetchFailed: false, cards: [ext] }], 0)).toBe(false);
   });
 });

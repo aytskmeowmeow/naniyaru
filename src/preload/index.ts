@@ -28,12 +28,6 @@ const api: NaniyaruApi = {
     ipcRenderer.on(IPC.boardFocus, handler);
     return () => ipcRenderer.removeListener(IPC.boardFocus, handler);
   },
-  getNotes(): Promise<Record<IssueKey, string>> {
-    return ipcRenderer.invoke(IPC.notesGetAll);
-  },
-  setNote(repo: string, issueNumber: number, memo: string): Promise<void> {
-    return ipcRenderer.invoke(IPC.notesSet, repo, issueNumber, memo);
-  },
   openExternal(url: string): Promise<void> {
     return ipcRenderer.invoke(IPC.linkOpen, url);
   },
