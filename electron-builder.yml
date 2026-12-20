@@ -6,6 +6,9 @@ directories:
 files:
   - out/**
   - package.json
+extraResources:
+  - from: resources/cli
+    to: cli
 # ネイティブモジュール（.node）は asar の外に出す
 asarUnpack:
   - '**/*.node'

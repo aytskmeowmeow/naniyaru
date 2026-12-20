@@ -8,7 +8,9 @@
   "scripts": {
     "postinstall": "electron-rebuild -f -w better-sqlite3",
     "dev": "electron-vite dev",
-    "build": "npm run typecheck && npm run lint && electron-vite build",
+    "build:cli": "vite build -c vite.cli.config.ts",
+    "build": "npm run typecheck && npm run lint && electron-vite build && npm run build:cli",
+    "cli": "ELECTRON_RUN_AS_NODE=1 electron out/cli/index.js",
     "preview": "electron-vite preview",
     "dist": "npm run build && electron-builder --mac --publish never && codesign --force --deep --sign - dist/mac-arm64/naniyaru.app",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
