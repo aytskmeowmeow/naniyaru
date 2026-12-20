@@ -4,9 +4,9 @@
 
 | 項目 | 状態 | メモ |
 |---|---|---|
-| 1. `eslint.config.mjs` へのルール・`globals.node` 対象追加と既存テスト 1 箇所の型補完 | 未着手 | `explicit-function-return-type`・`no-restricted-syntax`・`src/cli/**/*.ts`・`scripts/**/*.mjs` |
-| 2. `scripts/check-adr.mjs` 実装と `package.json` の `lint:adr` / `lint` 統合 | 未着手 | テスト欄先頭表記チェック・`src/` の active ADR ID チェック |
-| 3. 自動テスト追加（ESLint ルール検証・`check-adr.mjs` 検証）と全検証 | 未着手 | `scripts/lint-rules.test.mjs` |
+| 1. `eslint.config.mjs` へのルール・`globals.node` 対象追加と既存テスト 1 箇所の型補完 | 完了 | `explicit-function-return-type`・`no-restricted-syntax`・`src/cli/**/*.ts`・`scripts/**/*.mjs`、`src/shared/task.test.ts` 補完済み |
+| 2. `scripts/check-adr.mjs` 実装と `package.json` の `lint:adr` / `lint` 統合 | 完了 | 検出された既存違反 `docs/adr/active/0044-memo-belongs-to-task-only.md` のテスト欄先頭も `未作成（一部）` に修正済み |
+| 3. 自動テスト追加（ESLint ルール検証・`check-adr.mjs` 検証）と全検証 | 完了 | `scripts/lint-rules.test.mjs` 7 テスト含む全 27 ファイル 362 テスト・`npm run build` パス |
 
 ## 構成
 
@@ -21,6 +21,7 @@
 - `package.json` — `lint:adr`（`node scripts/check-adr.mjs`）を追加し、`lint` を `eslint . && npm run lint:adr` に更新
 - `vitest.config.mts` — `include` に `scripts/**/*.test.mjs` を追加
 - `src/shared/task.test.ts` — `isCardMergeable` テスト内のローカルヘルパー関数 `t` に戻り値型 `TaskView` を明示（既存の 1 件の違反解消）
+- `docs/adr/active/0044-memo-belongs-to-task-only.md` — テスト欄に「未作成」を含むのに先頭が「既存（一部）」になっていた既存違反を「未作成（一部）」に修正（`lint:adr` により検出）
 
 ## 技術的判断
 
@@ -52,3 +53,23 @@
 - **指摘:** `globals: globals.node` に `src/cli/**/*.ts` を含める理由の記述漏れ、`design.md` 仕様 2 の OK ケース文言の誤記
   - **対応:** `design.md` のスコープ 1 と仕様 2 の OK ケースを修正し、`impl.md` 技術的判断 4 に `src/cli/**/*.ts`・`scripts/**/*.mjs` を `globals.node` 対象に含める理由を追記した
   - **状態:** 対応済み
+
+### レビュー第 2 回（2026-12-20、コード）
+
+| # | 指摘 | 対応 | 状態 |
+|---|---|---|---|
+| 1 | `design.md` スコープ 4 に `ADR-0044` テスト欄修正の記載漏れ | `design.md` スコープ 4 に追記 | 対応済み |
+| 2 | `scripts/check-adr.mjs` で `- テスト:` 直後の空白揺れ（`- テスト:  未作成` 等）が素通りする | `lines[i].startsWith('- テスト: 未作成')` で厳密判定しテストを追加 | 対応済み |
+| 3 | `scripts/check-adr.mjs` が `## ` 以降も走査し、また複数行インデント継続行の「未作成」を拾わない | 最初の `## ` で打ち切り、インデント継続行を連結して判定するよう修正・テスト追加 | 対応済み |
+| 4 | `docs/adr/active` 走査時に `entry.isFile()` チェックが無い | `readdirSync(..., { withFileTypes: true })` で `isFile()` のみ対象に修正 | 対応済み |
+| 5 | `design.md` 仕様 1 にエラーメッセージ欄がなく、disable コメント理由の機械強制有無が未明記 | 公式既定メッセージ使用および disable 理由の機械強制スコープ外を `design.md` に明記 | 対応済み |
+
+- lint 化の候補: ai-friendly-lint-rules / `eslint-disable` コメントへの理由記述の必須化（`@eslint-community/eslint-plugin-eslint-comments` の `require-description` 等） / 理由コメントの抜けは現状人手レビュー依存のため
+
+### レビュー第 3 回（2026-12-20、コード第 2 回）
+
+| # | 指摘 | 対応 | 状態 |
+|---|---|---|---|
+| 1 | `design.md` 仕様 3 の検出対象・NG ケース・エラーメッセージ文言が修正前のままだった | `scripts/check-adr.mjs` の現行仕様（ヘッダ領域のみ・継続行含む・`- テスト: 未作成` 厳密一致・最新文言）に同期 | 対応済み |
+
+- lint 化の候補: なし
