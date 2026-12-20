@@ -1,8 +1,9 @@
-import type { JSX } from 'react';
+import { useRef, type JSX } from 'react';
 import type { BlockerPlace, BlockerView, Card, IssueKey, TaskUrlRecord } from '../../shared/types';
 import { STAGE_LABEL } from '../../shared/types';
 import { isCardMergeable } from '../../shared/task';
 import { linkDisplayText } from '../../shared/taskUrl';
+import { dragMime, WINDOW_DRAG_ID } from './dragStage';
 import { MemoView } from './Memo';
 import { PrRow, refLabel } from './PrRow';
 import { TaskSection } from './TaskSection';
@@ -26,8 +27,11 @@ interface CardViewProps {
   card: Card;
   memo: string;
   highlighted: boolean;
+  dragging: boolean;
   onJump: (target: BlockerView) => void;
   onEdit: () => void;
+  onDragStart: (card: Card) => void;
+  onDragEnd: () => void;
   registerRef: (key: IssueKey, el: HTMLElement | null) => void;
 }
 
@@ -55,7 +59,10 @@ function TaskUrlList({ urls }: { urls: TaskUrlRecord[] }): JSX.Element | null {
 }
 
 export function CardView(props: CardViewProps): JSX.Element {
-  const { card, memo, highlighted, onJump, onEdit, registerRef } = props;
+  const { card, memo, highlighted, dragging, onJump, onEdit, onDragStart, onDragEnd, registerRef } =
+    props;
+  // 掴み始めがリンク・ボタンか。dragstart の target はカード自身になるので pointerdown で覚える（D9）
+  const grabbedInteractive = useRef(false);
   const cardRepo = card.repo ?? '';
   const cardUrl = card.url;
   return (
@@ -64,7 +71,22 @@ export function CardView(props: CardViewProps): JSX.Element {
         registerRef(card.key, el);
         for (const k of card.aliasKeys) registerRef(k, el);
       }}
-      className={`card ${highlighted ? 'card-highlight' : ''} ${isCardMergeable(card) ? 'card-mergeable' : ''}`}
+      className={`card ${highlighted ? 'card-highlight' : ''} ${isCardMergeable(card) ? 'card-mergeable' : ''} ${dragging ? 'card-dragging' : ''}`}
+      draggable
+      onPointerDown={(e) => {
+        grabbedInteractive.current =
+          e.target instanceof Element && e.target.closest('a, button') !== null;
+      }}
+      onDragStart={(e) => {
+        if (grabbedInteractive.current) {
+          e.preventDefault();
+          return;
+        }
+        e.dataTransfer.setData(dragMime(WINDOW_DRAG_ID), String(card.task.id));
+        e.dataTransfer.effectAllowed = 'move';
+        onDragStart(card);
+      }}
+      onDragEnd={onDragEnd}
     >
       <header className="card-head">
         {card.repo !== null && cardUrl !== null ? (
