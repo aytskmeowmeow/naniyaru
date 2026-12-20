@@ -9,6 +9,8 @@ config.json
 # プロジェクトの skill だけはコミットする
 .claude/*
 !.claude/skills/
+.agents/*
+!.agents/skills.json
 *.db
 *.db-journal
 *.db-wal
