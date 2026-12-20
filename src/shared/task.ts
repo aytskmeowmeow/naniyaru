@@ -17,6 +17,8 @@ import { STAGES } from './types';
 /** 個別取得（gh issue view / gh pr view）を 1 回の取得で行う上限（Issue と PR の合計） */
 export const LOOKUP_LIMIT = 30;
 
+export type { TaskUrlRecord } from './types';
+
 /** DB に保存されている未完了タスク 1 件 */
 export interface TaskRecord {
   id: number;

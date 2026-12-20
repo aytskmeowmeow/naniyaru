@@ -13,7 +13,7 @@
 | [ADR-0008](0008-unknown-state-no-move.md) | 紐づけた Issue / PR の状態が分からない間は、そのタスクのステージを自動で動かさない | docs/local-tasks「ステージ」（Q3・R3・R5）、docs/tasks-only-board D8 |
 | [ADR-0009](0009-manual-completion.md) | タスクは手動で「完了」にしたときだけ完了し、完了にできる状態ではカードに「完了にできます」と出す | docs/local-tasks「完了」（Q4・R6） |
 | [ADR-0010](0010-closed-pr-display.md) | 紐づけた PR が merged / closed になっても、タスクのカードに表示し続ける | docs/local-tasks「閉じた PR の表示」（Q6） |
-| [ADR-0013](0013-projects-managed-in-app.md) | プロジェクトはアプリ内の画面で作成・編集し、SQLite に保存する | docs/projects「プロジェクトの管理（アプリ内で管理）」 |
+| [ADR-0013](0013-projects-managed-in-app.md) | プロジェクトはアプリ内の画面で作成・編集し、SQLite に保存する | docs/projects「プロジェクトの管理（アプリ内で管理）」、docs/cli D1 |
 | [ADR-0014](0014-config-repos-initial-import.md) | config.json の `repos` は DB にプロジェクトが無いときだけ取り込み、読み込みに失敗している間はプロジェクトの作成・変更・削除を拒否する | docs/projects「config.json の扱い（U1 / U2）」（U1・U2・U18-4・U29）、docs/projects「既存データの移行」、docs/adr-db-tests D5、docs/tasks-only-board D4 |
 | [ADR-0015](0015-config-global-settings-and-defaults.md) | config.json の他の項目は全プロジェクト共通で、ファイルが無ければ既定値で動き、不正ならエラーにする | docs/projects「config.json の扱い（U1 / U2）」（U1・U2・U22） |
 | [ADR-0016](0016-project-name-rules.md) | プロジェクト名は前後の空白を除いて 1〜50 文字で、重複を許さず、大文字小文字を区別する | docs/projects「プロジェクト名（U9）」（U9・U24） |
@@ -52,3 +52,7 @@
 | [ADR-0053](0053-task-editor-modal.md) | タスクの編集と操作はカードの「編集」で開く編集ビュー（モーダル）で行い、カードは表示だけにする | docs/task-links D4・D6・D7・D18・D20、docs/task-links「関連リンクの編集」 |
 | [ADR-0054](0054-task-editor-escape.md) | 編集ビューの Esc は、入力欄の外ではモーダルを閉じ、入力欄の中ではモーダルを閉じない | docs/task-links D12 |
 | [ADR-0055](0055-task-editor-close-and-disappear.md) | 編集ビューを閉じたときは関連リンクの入力を捨て、編集中のタスクがボードから消えたらモーダルを閉じてトーストを出す | docs/task-links D14・D15・D16・D17・D19 |
+| [ADR-0056](0056-agent-cli-local-db.md) | CLI はローカル SQLite DB を直接読み書きし、GitHub の状態取得は gh に任せ、AI エージェント向けの構造化出力とプロジェクト自動解決を持つ | docs/cli D1・D2・D4・D7・D9 |
+| [ADR-0057](0057-cli-app-reload-ipc.md) | CLI の書き込みは Unix ドメインソケットで起動中のアプリへ自動通知し、明示的な reload コマンドも用意する | docs/cli D3・D6 |
+| [ADR-0058](0058-cli-bundled-in-app.md) | CLI は .app にバンドルとラッパーを同梱し、ELECTRON_RUN_AS_NODE=1 で .app 内の Electron バイナリから実行する | docs/cli D5 |
+| [ADR-0059](0059-cli-project-delete-yes-flag.md) | CLI のプロジェクト削除は誤操作防止のため --yes フラグを必須にし、タスク完了はフラグなしで実行する | docs/cli D8 |

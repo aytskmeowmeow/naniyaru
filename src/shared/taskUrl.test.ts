@@ -3,7 +3,9 @@ import {
   linkDisplayText,
   MAX_TASK_URL_LABEL_LENGTH,
   MAX_TASK_URL_LENGTH,
+  parseTaskUrl,
   parseTaskUrlInput,
+  parseTaskUrlLabel,
 } from './taskUrl';
 
 function httpsUrlOfLength(length: number): string {
@@ -57,6 +59,31 @@ describe('parseTaskUrlInput', () => {
     const r = parseTaskUrlInput('nope', 'a'.repeat(MAX_TASK_URL_LABEL_LENGTH + 1));
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.field).toBe('url');
+  });
+});
+
+// ADR-0050
+describe('parseTaskUrl', () => {
+  it('https:// の URL と GitHub URL を前後空白 trim して受け付ける', () => {
+    expect(parseTaskUrl('  https://example.com/docs/spec?id=1#top  ')).toEqual({
+      ok: true,
+      url: 'https://example.com/docs/spec?id=1#top',
+    });
+    expect(parseTaskUrl('https://github.com/owner/repo/issues/1')).toEqual({
+      ok: true,
+      url: 'https://github.com/owner/repo/issues/1',
+    });
+  });
+});
+
+// ADR-0051
+describe('parseTaskUrlLabel', () => {
+  it('空文字・空白のみは空文字として受け付け、100 文字以内を trim して返す', () => {
+    const exact = 'a'.repeat(MAX_TASK_URL_LABEL_LENGTH);
+    const over = 'a'.repeat(MAX_TASK_URL_LABEL_LENGTH + 1);
+    expect(parseTaskUrlLabel('   ')).toEqual({ ok: true, label: '' });
+    expect(parseTaskUrlLabel(`  ${exact}  `)).toEqual({ ok: true, label: exact });
+    expect(parseTaskUrlLabel(over).ok).toBe(false);
   });
 });
 

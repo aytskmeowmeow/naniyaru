@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { accessSync, constants, statSync } from 'node:fs';
 import path from 'node:path';
 import { parseJson, parseRepoView, repoCheckFailureReason } from './ghParse';
 
@@ -17,16 +17,38 @@ const EXTRA_PATHS = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin'];
 
 let cachedGhPath: string | null = null;
 
+function searchPathFromEnv(pathValue: string | undefined): string[] {
+  return [...new Set((pathValue ?? '').split(path.delimiter).filter((p) => p !== ''))];
+}
+
 function searchPath(): string[] {
   const fromEnv = (process.env.PATH ?? '').split(path.delimiter).filter((p) => p !== '');
   return [...new Set([...fromEnv, ...EXTRA_PATHS])];
 }
 
-export function resolveGhPath(): string | null {
-  if (cachedGhPath && existsSync(cachedGhPath)) return cachedGhPath;
+function isExecutableFile(filePath: string): boolean {
+  try {
+    if (!statSync(filePath).isFile()) return false;
+    accessSync(filePath, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function resolveGhPath(customEnv?: NodeJS.ProcessEnv): string | null {
+  if (customEnv !== undefined) {
+    // env が明示された場合はキャッシュ・process.env・EXTRA_PATHS を混ぜず、渡された env.PATH のみから探す
+    for (const dir of searchPathFromEnv(customEnv.PATH)) {
+      const candidate = path.join(dir, 'gh');
+      if (isExecutableFile(candidate)) return candidate;
+    }
+    return null;
+  }
+  if (cachedGhPath && isExecutableFile(cachedGhPath)) return cachedGhPath;
   for (const dir of searchPath()) {
     const candidate = path.join(dir, 'gh');
-    if (existsSync(candidate)) {
+    if (isExecutableFile(candidate)) {
       cachedGhPath = candidate;
       return candidate;
     }
@@ -75,6 +97,14 @@ export interface RunGhOptions {
   /** gh の {owner} / {repo} プレースホルダと --repo 省略時の対象。検証済みの値だけを渡す */
   ghRepo?: string;
   timeoutMs?: number;
+  /** 明示指定時は cachedGhPath・process.env・EXTRA_PATHS を使わず、この env のみで gh を検索・実行する */
+  env?: NodeJS.ProcessEnv;
+  cwd?: string;
+}
+
+export interface CheckRepoOptions {
+  env?: NodeJS.ProcessEnv;
+  cwd?: string;
 }
 
 export type RepoCheckResult = { ok: true; nameWithOwner: string } | { ok: false; reason: string };
@@ -83,8 +113,15 @@ export type RepoCheckResult = { ok: true; nameWithOwner: string } | { ok: false;
  * リポジトリが見えるか確認し、返ってきた表記（nameWithOwner）を得る。
  * repo は parseRepoInput で検証済みの値だけを渡す
  */
-export async function checkRepoExists(repo: string): Promise<RepoCheckResult> {
-  const res = await runGh(['repo', 'view', repo, '--json', 'nameWithOwner'], { ghRepo: repo });
+export async function checkRepoExists(
+  repo: string,
+  options: CheckRepoOptions = {},
+): Promise<RepoCheckResult> {
+  const res = await runGh(['repo', 'view', repo, '--json', 'nameWithOwner'], {
+    ghRepo: repo,
+    env: options.env,
+    cwd: options.cwd,
+  });
   if (!res.ok) {
     return { ok: false, reason: repoCheckFailureReason(repo, res.error.kind, res.error.message) };
   }
@@ -100,7 +137,7 @@ export async function checkRepoExists(repo: string): Promise<RepoCheckResult> {
  * 文字列連結でコマンドを組み立てない。
  */
 export function runGh(args: readonly string[], options: RunGhOptions = {}): Promise<GhResult> {
-  const ghPath = resolveGhPath();
+  const ghPath = resolveGhPath(options.env);
   if (!ghPath) {
     return Promise.resolve({
       ok: false,
@@ -110,14 +147,23 @@ export function runGh(args: readonly string[], options: RunGhOptions = {}): Prom
       },
     });
   }
-  const env: NodeJS.ProcessEnv = {
-    ...process.env,
-    PATH: searchPath().join(path.delimiter),
-    GH_PROMPT_DISABLED: '1',
-    GH_NO_UPDATE_NOTIFIER: '1',
-    NO_COLOR: '1',
-    CLICOLOR: '0',
-  };
+  const env: NodeJS.ProcessEnv =
+    options.env !== undefined
+      ? {
+          ...options.env,
+          GH_PROMPT_DISABLED: '1',
+          GH_NO_UPDATE_NOTIFIER: '1',
+          NO_COLOR: '1',
+          CLICOLOR: '0',
+        }
+      : {
+          ...process.env,
+          PATH: searchPath().join(path.delimiter),
+          GH_PROMPT_DISABLED: '1',
+          GH_NO_UPDATE_NOTIFIER: '1',
+          NO_COLOR: '1',
+          CLICOLOR: '0',
+        };
   if (options.ghRepo) env.GH_REPO = options.ghRepo;
   else delete env.GH_REPO;
 
@@ -127,6 +173,7 @@ export function runGh(args: readonly string[], options: RunGhOptions = {}): Prom
       [...args],
       {
         env,
+        cwd: options.cwd,
         shell: false,
         timeout: options.timeoutMs ?? 30_000,
         maxBuffer: 64 * 1024 * 1024,

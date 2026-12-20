@@ -1,0 +1,24 @@
+#!/bin/sh
+set -eu
+
+target="$0"
+case "$target" in
+  */*) ;;
+  *) target="$(command -v -- "$target")" ;;
+esac
+
+while [ -L "$target" ]; do
+  link="$(readlink "$target")"
+  case "$link" in
+    /*) target="$link" ;;
+    *) target="$(dirname "$target")/$link" ;;
+  esac
+done
+
+SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname "$target")" && pwd -P)"
+APP_DIR="$(CDPATH='' cd -- "$SCRIPT_DIR/../../.." && pwd -P)"
+
+ELECTRON_BIN="$APP_DIR/Contents/MacOS/naniyaru"
+CLI_ENTRY="$APP_DIR/Contents/Resources/app.asar/out/cli/index.js"
+
+ELECTRON_RUN_AS_NODE=1 exec "$ELECTRON_BIN" "$CLI_ENTRY" "$@"

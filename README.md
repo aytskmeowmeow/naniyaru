@@ -71,13 +71,14 @@ config.json は任意。無いときは `config.example.json` と同じ既定値
 
 ## コマンド
 
-| コマンド                          | 内容                                     |
-| --------------------------------- | ---------------------------------------- |
-| `npm run dev`                     | 開発起動（ウィンドウも開く）             |
-| `npm run build`                   | 型チェック + ESLint + ビルド             |
-| `npm test`                        | ユニットテスト（ステージ計算・パーサー） |
-| `npm run lint` / `npm run format` | ESLint / Prettier                        |
-| `npm run dist`                    | `dist/mac-arm64/naniyaru.app` を作る     |
+| コマンド                          | 内容                                                                       |
+| --------------------------------- | -------------------------------------------------------------------------- |
+| `npm run dev`                     | 開発起動（ウィンドウも開く）                                               |
+| `npm run build`                   | 型チェック + ESLint + ビルド（CLI を含む）                                 |
+| `npm run cli -- <args...>`        | ビルド済み CLI（`ELECTRON_RUN_AS_NODE=1 electron out/cli/index.js`）を実行 |
+| `npm test`                        | ユニットテスト（ステージ計算・パーサー）                                   |
+| `npm run lint` / `npm run format` | ESLint / Prettier                                                          |
+| `npm run dist`                    | `dist/mac-arm64/naniyaru.app` を作る                                       |
 
 ### .app として使う
 
@@ -95,6 +96,67 @@ open /Applications/naniyaru.app
 ```
 
 ブラウザでダウンロードした zip は quarantine が付き、署名の無いアプリとして Gatekeeper に止められる。gh でダウンロードすると付かない。
+
+### CLI（`naniyaru` コマンド）
+
+AI エージェントやターミナルからローカル DB を直接参照・更新できる CLI を同梱している。Electron アプリが未起動でも動作し、起動中なら書き込み後に Unix ドメインソケット経由でボードへ即時反映する。
+
+#### セットアップ（`.app` 版）
+
+`.app` に同梱されたラッパーを PATH の通った場所へシンボリックリンクする（`.app` 内の Electron ランタイムを `ELECTRON_RUN_AS_NODE=1` で使うため、システム Node.js には依存せず、アプリの自動アップデートにも追従する）。
+
+```bash
+mkdir -p ~/.local/bin
+ln -sf /Applications/naniyaru.app/Contents/Resources/cli/naniyaru ~/.local/bin/naniyaru
+naniyaru --version
+```
+
+開発時はビルド後に `npm run cli -- <args...>`（`ELECTRON_RUN_AS_NODE=1` 経由で `out/cli/index.js` を Electron 同梱ランタイムで実行）で実行できる。
+
+#### 基本コマンド
+
+```bash
+# 環境・アプリ稼働・自動検出プロジェクトの確認
+naniyaru status
+
+# プロジェクト操作
+naniyaru project list
+naniyaru project show [<project>]
+naniyaru project create <name> [--repo <owner/name|url>...]
+naniyaru project rename <project> <new-name>
+naniyaru project add-repo <project> <repo>
+naniyaru project remove-repo <project> <repo>
+naniyaru project delete <project> --yes
+
+# タスク操作（--project 省略時は NANIYARU_PROJECT → git remote → 単一プロジェクトの順で自動解決）
+naniyaru task list [--project <id|name>] [--all-projects] [--stage <stage>] [--include-done]
+naniyaru task show <id>
+naniyaru task create <title> [--stage <stage>] [--issue <ref>] [--pr <ref>] [--memo <text> | --memo-stdin]
+naniyaru task rename <id> <title>
+naniyaru task stage <id> <waiting|ready|assigned|inProgress|mergeWait>
+naniyaru task memo <id> [<text> | --stdin | --clear] [--append]
+naniyaru task link-issue <id> <ref> [--replace]
+naniyaru task unlink-issue <id>
+naniyaru task link-pr <id> <ref> [--replace]
+naniyaru task unlink-pr <id>
+naniyaru task complete <id>
+
+# 関連リンク（最大 5 件、https:// のみ）
+naniyaru task url list <task-id>
+naniyaru task url add <task-id> <url> [--label <label>]
+naniyaru task url update <task-id> <url-id> [--url <url>] [--label <label>]
+naniyaru task url remove <task-id> <url-id>
+
+# 起動中アプリへの明示リロード（--refresh で GitHub からも再取得）
+naniyaru reload [--refresh] [--project <id|name>]
+```
+
+#### 出力形式・共通オプション
+
+- 既定の出力は JSON（成功時は stdout に `{"ok":true,"data":...}`、失敗時は stderr に `{"ok":false,"error":{"code":...,"message":...}}`）。`--format text` または `NANIYARU_FORMAT=text` で人間向けテキスト出力に切り替えられる
+- 終了コード: `0`（成功）、`1`（ドメイン・実行時エラー）、`2`（引数・バリデーション・確認不足・プロジェクト未特定）、`3`（対象が見つからない）
+- `--data-dir <path>` / `NANIYARU_DATA_DIR`: DB・`config.json`・ソケットのディレクトリを切り替えられる
+- `--no-notify`: 書き込み成功時のアプリ自動リロード通知を抑止する
 
 ### アップデート
 
