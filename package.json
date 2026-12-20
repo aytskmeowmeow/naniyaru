@@ -14,7 +14,8 @@
     "preview": "electron-vite preview",
     "dist": "npm run build && electron-builder --mac --publish never && codesign --force --deep --sign - dist/mac-arm64/naniyaru.app",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
-    "lint": "eslint .",
+    "lint": "eslint . && npm run lint:adr",
+    "lint:adr": "node scripts/check-adr.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run"
