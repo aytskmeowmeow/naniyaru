@@ -21,6 +21,7 @@ import type {
   LinkedIssueView,
   LinkedPrView,
   PrView,
+  TaskView,
 } from './types';
 
 const REPO = 'me/app';
@@ -439,7 +440,7 @@ describe('planLookups', () => {
 
 describe('isCardMergeable', () => {
   it('closing PR か open の紐づけ PR がマージ可能なら true', () => {
-    const t = (pr: LinkedPrView | null) => ({
+    const t = (pr: LinkedPrView | null): TaskView => ({
       id: 1,
       memo: '',
       urls: [],
