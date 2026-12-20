@@ -9,6 +9,7 @@ import type {
   LinkedIssueView,
   LinkedPrView,
   Stage,
+  TaskUrlRecord,
   TaskView,
 } from './types';
 import { STAGES } from './types';
@@ -27,6 +28,8 @@ export interface TaskRecord {
   memo: string;
   issue: IssueRef | null;
   pr: IssueRef | null;
+  /** 関連リンク（追加順） */
+  urls: TaskUrlRecord[];
 }
 
 /** 計算ステージ。null は「計算ステージなし」、'unknown' は「状態が分からない」 */
@@ -283,6 +286,7 @@ export function buildBoard(input: BuildBoardInput): Card[] {
     const view: TaskView = {
       id: task.id,
       memo: task.memo,
+      urls: task.urls,
       issueRef: task.issue,
       issue: linkedIssue,
       prRef: task.pr,

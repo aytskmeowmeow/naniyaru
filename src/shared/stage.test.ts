@@ -270,6 +270,7 @@ function taskCard(id: number, stage: Card['stage']): Card {
     task: {
       id,
       memo: '',
+      urls: [],
       issueRef: null,
       issue: null,
       prRef: null,

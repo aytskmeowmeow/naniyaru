@@ -709,6 +709,29 @@ function linkTask(projectId: number, kind: 'issue' | 'pr', id: unknown, text: un
   return result;
 }
 
+/** 空白を除く前の生の入力の上限（URL は 2,000 文字に余裕を足した値）。renderer のバグや異常な入力の防御 */
+const MAX_URL_RAW_LENGTH = 4000;
+const MAX_URL_LABEL_RAW_LENGTH = 1000;
+
+/** 文字列で、生の長さが上限以内の URL とラベルを返す。不正なら例外 */
+function requireUrlInput(url: unknown, label: unknown): { url: string; label: string } {
+  if (
+    typeof url !== 'string' ||
+    url.length > MAX_URL_RAW_LENGTH ||
+    typeof label !== 'string' ||
+    label.length > MAX_URL_LABEL_RAW_LENGTH
+  ) {
+    throw new Error('invalid url');
+  }
+  return { url, label };
+}
+
+/** 成功したときだけボードを配り直し、結果をそのまま返す */
+function publishIfOk(projectId: number, result: LinkResult): LinkResult {
+  if (result.ok) publishProject(projectId);
+  return result;
+}
+
 function registerTaskIpc(): void {
   ipcMain.handle(IPC.tasksCreate, (event, title: unknown) => {
     const projectId = windows.requireBoardSender(event);
@@ -743,6 +766,29 @@ function registerTaskIpc(): void {
     }
     requireTaskStore().setMemo(projectId, id, memo);
     publishProject(projectId);
+  });
+  ipcMain.handle(IPC.tasksAddUrl, (event, id: unknown, url: unknown, label: unknown) => {
+    const projectId = windows.requireBoardSender(event);
+    if (!isTaskId(id)) throw new Error('invalid id');
+    const input = requireUrlInput(url, label);
+    return publishIfOk(projectId, requireTaskStore().addUrl(projectId, id, input.url, input.label));
+  });
+  ipcMain.handle(
+    IPC.tasksUpdateUrl,
+    (event, id: unknown, urlId: unknown, url: unknown, label: unknown) => {
+      const projectId = windows.requireBoardSender(event);
+      if (!isTaskId(id) || !isTaskId(urlId)) throw new Error('invalid id');
+      const input = requireUrlInput(url, label);
+      return publishIfOk(
+        projectId,
+        requireTaskStore().updateUrl(projectId, id, urlId, input.url, input.label),
+      );
+    },
+  );
+  ipcMain.handle(IPC.tasksRemoveUrl, (event, id: unknown, urlId: unknown) => {
+    const projectId = windows.requireBoardSender(event);
+    if (!isTaskId(id) || !isTaskId(urlId)) throw new Error('invalid id');
+    return publishIfOk(projectId, requireTaskStore().removeUrl(projectId, id, urlId));
   });
   ipcMain.handle(IPC.tasksComplete, (event, id: unknown) => {
     const projectId = windows.requireBoardSender(event);
