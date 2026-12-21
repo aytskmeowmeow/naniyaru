@@ -14,7 +14,7 @@ export interface AppConfig {
 export type ConfigResult =
   { ok: true; config: AppConfig; path: string } | { ok: false; message: string };
 
-const DEFAULT_POLL_SEC = 60;
+const DEFAULT_POLL_SEC = 900;
 const MIN_POLL_SEC = 15;
 const DEFAULT_SHORTCUT = 'CommandOrControl+Shift+T';
 export const DEFAULT_IN_PROGRESS_LABEL = 'in progress';
@@ -102,7 +102,7 @@ export function loadConfig(userDataDir: string, devProjectDir: string | null): C
 
   const found = candidates.find((p) => existsSync(p));
   if (!found) {
-    // config.json が無いときはエラーにせず既定値で動かす（ADR-0015）。
+    // config.json が無いときはエラーにせず既定値で動かす（ADR-0062）。
     // path は置く予定の場所（そのパスにファイルは無い）
     return {
       ok: true,
