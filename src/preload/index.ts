@@ -2,6 +2,8 @@ import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import { IPC, type NaniyaruApi } from '../shared/ipc';
 import type {
   BoardSnapshot,
+  ImportIssuesInput,
+  ImportIssuesResult,
   IssueKey,
   LinkResult,
   ProjectDeleteResult,
@@ -60,6 +62,9 @@ const api: NaniyaruApi = {
   },
   completeTask(id: number): Promise<void> {
     return ipcRenderer.invoke(IPC.tasksComplete, id);
+  },
+  importIssues(input: ImportIssuesInput): Promise<ImportIssuesResult> {
+    return ipcRenderer.invoke(IPC.tasksImportIssues, input);
   },
   getWindowContext(): Promise<WindowContext> {
     return ipcRenderer.invoke(IPC.windowGetContext);
