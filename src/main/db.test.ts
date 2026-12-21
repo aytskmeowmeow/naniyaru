@@ -1054,3 +1054,100 @@ describe('DB: プロジェクト', () => {
     });
   });
 });
+
+describe('TaskStore.importIssues', () => {
+  it('未完了タスクに紐づく Issue は別プロジェクトや大小文字違いでもスキップし、完了済みのみなら再作成する', () => {
+    const { db, projects, tasks, projectId } = openFixture(['Acme/App', 'Acme/Lib']);
+    const other = projects.create('beta', ['acme/other']);
+    if (!other.ok) throw new Error(other.reason);
+
+    const openTaskId = tasks.create(other.id, 'existing open');
+    expect(tasks.linkIssue(other.id, openTaskId, { repo: 'acme/app', number: 1 })).toEqual({
+      ok: true,
+    });
+    const doneTaskId = tasks.create(projectId, 'existing done');
+    expect(tasks.linkIssue(projectId, doneTaskId, { repo: 'Acme/App', number: 2 })).toEqual({
+      ok: true,
+    });
+    tasks.complete(projectId, doneTaskId);
+
+    const result = tasks.importIssues(projectId, [
+      {
+        title: 'skip open',
+        issue: { repo: 'Acme/App', number: 1 },
+        stage: 'ready',
+        lastComputedStage: 'ready',
+      },
+      {
+        title: 'recreate closed task issue',
+        issue: { repo: 'Acme/App', number: 2 },
+        stage: 'inProgress',
+        lastComputedStage: 'inProgress',
+      },
+      {
+        title: 'new issue',
+        issue: { repo: 'Acme/Lib', number: 3 },
+        stage: 'ready',
+        lastComputedStage: null,
+      },
+      {
+        title: 'dup in batch',
+        issue: { repo: 'acme/lib', number: 3 },
+        stage: 'waiting',
+        lastComputedStage: 'waiting',
+      },
+    ]);
+
+    expect(result.createdIds).toHaveLength(2);
+    expect(result.skippedCount).toBe(2);
+    const list = tasks.list(projectId);
+    expect(
+      list.map((t) => ({
+        title: t.title,
+        stage: t.stage,
+        last: t.lastComputedStage,
+        issue: t.issue,
+      })),
+    ).toEqual([
+      {
+        title: 'recreate closed task issue',
+        stage: 'inProgress',
+        last: 'inProgress',
+        issue: { repo: 'Acme/App', number: 2 },
+      },
+      {
+        title: 'new issue',
+        stage: 'ready',
+        last: null,
+        issue: { repo: 'Acme/Lib', number: 3 },
+      },
+    ]);
+    db.close();
+  });
+
+  it('途中で制約違反が起きた場合はトランザクション全体をロールバックする', () => {
+    const { db, tasks, projectId } = openFixture(['acme/app']);
+    db.exec(`CREATE TRIGGER fail_import_issue_13
+      BEFORE INSERT ON task_github_links
+      WHEN NEW.number = 13
+      BEGIN SELECT RAISE(ABORT, 'forced failure'); END;`);
+    expect(() =>
+      tasks.importIssues(projectId, [
+        {
+          title: 'should rollback',
+          issue: { repo: 'acme/app', number: 12 },
+          stage: 'ready',
+          lastComputedStage: 'ready',
+        },
+        {
+          title: 'triggers error',
+          issue: { repo: 'acme/app', number: 13 },
+          stage: 'ready',
+          lastComputedStage: 'ready',
+        },
+      ]),
+    ).toThrow('forced failure');
+    expect(tasks.list(projectId)).toHaveLength(0);
+    db.close();
+  });
+});
