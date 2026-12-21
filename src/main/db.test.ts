@@ -380,6 +380,7 @@ describe('DB: タスク', () => {
       db.close();
     });
 
+    // ADR-0037
     it('Issue と PR を 1 件ずつ、片方だけ、どちらも無し、のどれも入れられる', () => {
       const { db, tasks, projectId } = openFixture();
       const both = tasks.create(projectId, 'both');
