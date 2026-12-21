@@ -201,7 +201,8 @@ export interface BoardSnapshot {
  * create の errors は全体のエラー（config.json の読み込みエラー・ショートカットの登録失敗など。ADR-0021）
  */
 export type WindowContext =
-  { kind: 'board'; projectId: number; name: string } | { kind: 'create'; errors: RepoError[] };
+  | { kind: 'board'; projectId: number; name: string; repos: string[] }
+  | { kind: 'create'; errors: RepoError[] };
 
 /** プロジェクト設定パネルに出すプロジェクトの情報 */
 export interface ProjectView {
@@ -216,3 +217,17 @@ export type ProjectOpResult = { ok: true } | { ok: false; reason: string };
 
 /** プロジェクト削除の結果。確認ダイアログでキャンセルしたら cancelled（画面には何も出さない） */
 export type ProjectDeleteResult = ProjectOpResult | { ok: false; cancelled: true };
+
+/** Issue インポートの対象モード */
+export type ImportMode = 'all' | 'assigned';
+
+/** Issue インポートの入力 */
+export interface ImportIssuesInput {
+  mode: ImportMode;
+  repos: string[];
+}
+
+/** Issue インポートの結果 */
+export type ImportIssuesResult =
+  | { ok: true; createdCount: number; skippedCount: number; errors: RepoError[] }
+  | { ok: false; reason: string };

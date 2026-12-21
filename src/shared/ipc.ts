@@ -1,5 +1,7 @@
 import type {
   BoardSnapshot,
+  ImportIssuesInput,
+  ImportIssuesResult,
   IssueKey,
   LinkResult,
   ProjectDeleteResult,
@@ -25,6 +27,7 @@ export const IPC = {
   tasksUpdateUrl: 'tasks:updateUrl',
   tasksRemoveUrl: 'tasks:removeUrl',
   tasksComplete: 'tasks:complete',
+  tasksImportIssues: 'tasks:importIssues',
   windowGetContext: 'window:getContext',
   windowContext: 'window:context',
   windowTakePendingFocus: 'window:takePendingFocus',
@@ -58,6 +61,8 @@ export interface NaniyaruApi {
   updateTaskUrl(id: number, urlId: number, url: string, label: string): Promise<LinkResult>;
   removeTaskUrl(id: number, urlId: number): Promise<LinkResult>;
   completeTask(id: number): Promise<void>;
+  /** GitHub の open Issue を一括インポートしてタスクを作成する */
+  importIssues(input: ImportIssuesInput): Promise<ImportIssuesResult>;
   /** このウィンドウの文脈（作成画面かボードか） */
   getWindowContext(): Promise<WindowContext>;
   /** 文脈が変わった（作成画面からボードへの付け替え・改名・全体エラーの変化） */

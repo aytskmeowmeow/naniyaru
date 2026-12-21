@@ -25,7 +25,8 @@ describe('applyReload', () => {
         log.push('rebuildMenusAndTray');
       },
       suppressReadyNotice: (id: number, op: ReadyNoticeOp): void => {
-        log.push(`suppressReady:${id}:${op.kind}:${op.id}`);
+        const target = op.kind === 'import' ? op.ids.join(',') : String(op.id);
+        log.push(`suppressReady:${id}:${op.kind}:${target}`);
       },
       suppressLinkNotice: (id: number, taskId: number): void => {
         log.push(`suppressLink:${id}:${taskId}`);
