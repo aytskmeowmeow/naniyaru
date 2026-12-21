@@ -58,3 +58,4 @@
 | [ADR-0060](0060-drag-card-to-change-stage.md) | ボードのカードを別の列にドラッグ&ドロップすると、そのタスクのステージを変える | docs/drag-stage D1・D3・D4・D5・D6・D7・D8・D9・D10・D11・D12、docs/drag-stage「スコープ」「ドラッグの開始」「ドロップ」「ドラッグ中の表示」 |
 | [ADR-0061](0061-task-dependencies-table.md) | タスク間の依存関係は同一プロジェクト内に限定し、task_dependencies と archived_task_dependencies で持つ | docs/task-deps D2・D3・D4・D5・D6・D7 |
 | [ADR-0062](0062-config-global-settings-and-defaults.md) | config.json の他の項目は全プロジェクト共通で、ファイルが無ければ既定値（ポーリング 900 秒）で動き、不正ならエラーにする | docs/projects「config.json の扱い（U1 / U2）」（U1・U2・U22）、docs/default-poll-interval D1・D2（design.md の決定事項） |
+| [ADR-0063](0063-import-github-issues-as-tasks.md) | 任意のタイミングでプロジェクトのリポジトリの open Issue を一括インポートしてタスクを作成できる | docs/import-issues D1・D2・D3・D4・D5・D6・D7・D8・D9（design.md の決定事項） |

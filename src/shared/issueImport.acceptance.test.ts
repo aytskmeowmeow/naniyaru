@@ -8,6 +8,7 @@ import {
 } from './issueImport';
 import { readyKeysToSuppress } from './taskOps';
 
+// ADR-0063
 describe('Issue インポート: タイトル正規化（受け入れ）', () => {
   it('AC-1: 通常・前後空白・200文字境界・201文字超・空白のみのタイトルを正規化する', () => {
     expect(normalizeImportedTitle('バグを直す', 'acme/app', 42)).toBe('バグを直す');
@@ -24,6 +25,7 @@ describe('Issue インポート: タイトル正規化（受け入れ）', () =>
   });
 });
 
+// ADR-0063
 describe('Issue インポート: 対象リポジトリと IPC 入力の検証（受け入れ）', () => {
   const projectRepos = ['Acme/App', 'acme/api'];
 
@@ -47,6 +49,7 @@ describe('Issue インポート: 対象リポジトリと IPC 入力の検証（
   });
 });
 
+// ADR-0063
 describe('Issue インポート: 通知抑止キー生成とトースト文言（受け入れ）', () => {
   it('AC-9: インポートで作成された全タスク ID から抑止キーを作り、4 パターンのトースト文言を返す', () => {
     expect(readyKeysToSuppress({ kind: 'import', ids: [10, 20] })).toEqual(['task:10', 'task:20']);

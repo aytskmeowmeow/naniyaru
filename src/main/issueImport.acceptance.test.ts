@@ -127,6 +127,7 @@ function makeRestIssueItem(
   return base;
 }
 
+// ADR-0063
 describe('Issue インポート: DB 一括保存（受け入れ）', () => {
   it('AC-3: 重複スキップ（別プロジェクト・大小文字無視）・完了済み再作成・同一バッチ重複・冪等性', () => {
     const { db, projects, tasks, projectId } = openFixture(['Acme/App']);
@@ -248,6 +249,7 @@ describe('Issue インポート: DB 一括保存（受け入れ）', () => {
   });
 });
 
+// ADR-0063
 describe('Issue インポート: 取得・ステージ計算・エラー処理（受け入れ）', () => {
   it('AC-5: mode=all で 105 件を正規化・表記揃えで取り込み、mode=assigned で大小文字無視の絞り込みを行う', async () => {
     const { db, tasks, projectId } = openFixture(['Acme/App']);
