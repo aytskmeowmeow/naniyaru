@@ -57,3 +57,4 @@
 | [ADR-0058](0058-cli-bundled-in-app.md) | CLI は .app にバンドルとラッパーを同梱し、ELECTRON_RUN_AS_NODE=1 で .app 内の Electron バイナリから実行する | docs/cli D5 |
 | [ADR-0059](0059-cli-project-delete-yes-flag.md) | CLI のプロジェクト削除は誤操作防止のため --yes フラグを必須にし、タスク完了はフラグなしで実行する | docs/cli D8 |
 | [ADR-0060](0060-drag-card-to-change-stage.md) | ボードのカードを別の列にドラッグ&ドロップすると、そのタスクのステージを変える | docs/drag-stage D1・D3・D4・D5・D6・D7・D8・D9・D10・D11・D12、docs/drag-stage「スコープ」「ドラッグの開始」「ドロップ」「ドラッグ中の表示」 |
+| [ADR-0061](0061-task-dependencies-table.md) | タスク間の依存関係は同一プロジェクト内に限定し、task_dependencies と archived_task_dependencies で持つ | docs/task-deps D2・D3・D4・D5・D6・D7 |

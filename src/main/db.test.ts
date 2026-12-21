@@ -14,7 +14,7 @@ import {
 } from './db';
 
 /** 移行の最新の版 */
-const LATEST_VERSION = 1;
+const LATEST_VERSION = 2;
 
 const T = '2026-01-01T00:00:00.000Z';
 
@@ -54,6 +54,96 @@ function tableNames(db: Database.Database): string[] {
     .prepare<[], { name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")
     .all()
     .map((r) => r.name);
+}
+
+function indexNames(db: Database.Database): string[] {
+  return db
+    .prepare<[], { name: string }>("SELECT name FROM sqlite_master WHERE type = 'index'")
+    .all()
+    .map((r) => r.name);
+}
+
+/** 版 1 スキーマだけの DB を作る（版 1→2 移行・失敗ロールバックのテスト用） */
+function createV1Database(file: string = dbPath()): Database.Database {
+  const db = new Database(file);
+  db.exec('CREATE TABLE stages (name TEXT PRIMARY KEY)');
+  db.exec(
+    "INSERT INTO stages (name) VALUES ('waiting'), ('ready'), ('assigned'), ('inProgress'), ('mergeWait')",
+  );
+  db.exec(`CREATE TABLE projects (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL
+  )`);
+  db.exec(`CREATE TABLE project_repos (
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE RESTRICT,
+    repo TEXT NOT NULL COLLATE NOCASE UNIQUE,
+    added_at TEXT NOT NULL
+  )`);
+  db.exec(`CREATE TABLE tasks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE RESTRICT,
+    title TEXT NOT NULL,
+    stage TEXT NOT NULL REFERENCES stages(name) ON UPDATE CASCADE ON DELETE RESTRICT,
+    last_computed_stage TEXT REFERENCES stages(name) ON UPDATE CASCADE ON DELETE RESTRICT,
+    memo TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    done_at TEXT
+  )`);
+  db.exec(`CREATE TABLE task_github_links (
+    task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('issue', 'pr')),
+    repo TEXT NOT NULL COLLATE NOCASE,
+    number INTEGER NOT NULL,
+    PRIMARY KEY (task_id, kind)
+  )`);
+  db.exec('CREATE INDEX task_github_links_target ON task_github_links (kind, repo, number)');
+  db.exec(`CREATE TABLE task_urls (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    url TEXT NOT NULL,
+    label TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  )`);
+  db.exec('CREATE INDEX task_urls_task ON task_urls (task_id)');
+  db.exec(`CREATE TABLE archived_projects (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    repos TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    archived_at TEXT NOT NULL
+  )`);
+  db.exec(`CREATE TABLE archived_tasks (
+    id INTEGER PRIMARY KEY,
+    project_id INTEGER NOT NULL REFERENCES archived_projects(id) ON DELETE RESTRICT,
+    title TEXT NOT NULL,
+    stage TEXT NOT NULL,
+    last_computed_stage TEXT,
+    memo TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    done_at TEXT,
+    archived_at TEXT NOT NULL
+  )`);
+  db.exec(`CREATE TABLE archived_task_github_links (
+    task_id INTEGER NOT NULL REFERENCES archived_tasks(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('issue', 'pr')),
+    repo TEXT NOT NULL COLLATE NOCASE,
+    number INTEGER NOT NULL,
+    PRIMARY KEY (task_id, kind)
+  )`);
+  db.exec(`CREATE TABLE archived_task_urls (
+    id INTEGER PRIMARY KEY,
+    task_id INTEGER NOT NULL REFERENCES archived_tasks(id) ON DELETE CASCADE,
+    url TEXT NOT NULL,
+    label TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  )`);
+  db.exec(`CREATE TABLE app_state (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  )`);
+  db.pragma('user_version = 1');
+  return db;
 }
 
 /** 制約違反の例外の code（SQLITE_CONSTRAINT_FOREIGNKEY など）。例外が出なければ null */
@@ -119,6 +209,72 @@ describe('DB: 移行', () => {
       expect(tableNames(db)).not.toContain('issue_notes');
       db.close();
     });
+
+    // ADR-0061
+    it('版 1 の DB を開くと既存データを保持したまま版 2 へ移行する', () => {
+      const v1 = createV1Database();
+      v1.exec(`INSERT INTO projects (id, name, created_at) VALUES (1, 'alpha', '${T}')`);
+      v1.exec(
+        `INSERT INTO project_repos (project_id, repo, added_at) VALUES (1, 'me/api', '${T}')`,
+      );
+      v1.exec(`INSERT INTO tasks (id, project_id, title, stage, memo, created_at)
+        VALUES (10, 1, 'task 1', 'inProgress', 'memo 1', '${T}')`);
+      v1.exec(`INSERT INTO task_github_links (task_id, kind, repo, number)
+        VALUES (10, 'issue', 'me/api', 7)`);
+      v1.exec(`INSERT INTO task_urls (id, task_id, url, label, created_at)
+        VALUES (100, 10, 'https://example.com/doc', 'doc', '${T}')`);
+      v1.exec(`INSERT INTO archived_projects (id, name, repos, created_at, archived_at)
+        VALUES (2, 'old', '[]', '${T}', '${T}')`);
+      v1.exec(`INSERT INTO archived_tasks (id, project_id, title, stage, memo, created_at, done_at, archived_at)
+        VALUES (20, 2, 'done old', 'ready', 'old memo', '${T}', '${T}', '${T}')`);
+      v1.exec(`INSERT INTO archived_task_github_links (task_id, kind, repo, number)
+        VALUES (20, 'pr', 'me/api', 9)`);
+      v1.exec(`INSERT INTO archived_task_urls (id, task_id, url, label, created_at)
+        VALUES (200, 20, 'https://example.com/old', 'old', '${T}')`);
+      v1.exec("INSERT INTO app_state (key, value) VALUES ('lastOpenedProjectId', '1')");
+      v1.close();
+
+      const db = openDatabase(dir);
+      expect(userVersion(db)).toBe(2);
+      expect(tableNames(db)).toContain('task_dependencies');
+      expect(tableNames(db)).toContain('archived_task_dependencies');
+      const indexes = indexNames(db);
+      expect(indexes).toContain('tasks_project_id_id');
+      expect(indexes).toContain('task_dependencies_depends_on');
+      expect(indexes).toContain('archived_tasks_project_id_id');
+
+      expect(db.prepare('SELECT id, name, created_at FROM projects').all()).toEqual([
+        { id: 1, name: 'alpha', created_at: T },
+      ]);
+      expect(db.prepare('SELECT project_id, repo, added_at FROM project_repos').all()).toEqual([
+        { project_id: 1, repo: 'me/api', added_at: T },
+      ]);
+      expect(db.prepare('SELECT id, project_id, title, stage, memo FROM tasks').all()).toEqual([
+        { id: 10, project_id: 1, title: 'task 1', stage: 'inProgress', memo: 'memo 1' },
+      ]);
+      expect(db.prepare('SELECT task_id, kind, repo, number FROM task_github_links').all()).toEqual(
+        [{ task_id: 10, kind: 'issue', repo: 'me/api', number: 7 }],
+      );
+      expect(db.prepare('SELECT id, task_id, url, label FROM task_urls').all()).toEqual([
+        { id: 100, task_id: 10, url: 'https://example.com/doc', label: 'doc' },
+      ]);
+      expect(db.prepare('SELECT id, name, repos FROM archived_projects').all()).toEqual([
+        { id: 2, name: 'old', repos: '[]' },
+      ]);
+      expect(
+        db.prepare('SELECT id, project_id, title, stage, memo FROM archived_tasks').all(),
+      ).toEqual([{ id: 20, project_id: 2, title: 'done old', stage: 'ready', memo: 'old memo' }]);
+      expect(
+        db.prepare('SELECT task_id, kind, repo, number FROM archived_task_github_links').all(),
+      ).toEqual([{ task_id: 20, kind: 'pr', repo: 'me/api', number: 9 }]);
+      expect(db.prepare('SELECT id, task_id, url, label FROM archived_task_urls').all()).toEqual([
+        { id: 200, task_id: 20, url: 'https://example.com/old', label: 'old' },
+      ]);
+      expect(db.prepare('SELECT key, value FROM app_state').all()).toEqual([
+        { key: 'lastOpenedProjectId', value: '1' },
+      ]);
+      db.close();
+    });
   });
 
   // ADR-0042
@@ -135,6 +291,30 @@ describe('DB: 移行', () => {
       expect(userVersion(after)).toBe(0);
       // 段で先に作られるはずのテーブルは残らず、先に置いた app_state だけが残る
       expect(tableNames(after)).toEqual(['app_state']);
+      after.close();
+    });
+
+    // ADR-0061
+    it('版 2 の移行途中で失敗したら、版 1 のままロールバックされる', () => {
+      // 版 1 の DB に、版 2 の最後に作られる archived_task_dependencies を先に置いて失敗させる
+      const v1 = createV1Database();
+      v1.exec(`CREATE TABLE archived_task_dependencies (
+        project_id INTEGER NOT NULL,
+        task_id INTEGER NOT NULL,
+        depends_on_task_id INTEGER NOT NULL,
+        created_at TEXT NOT NULL
+      )`);
+      v1.close();
+
+      expect(() => openDatabase(dir)).toThrow();
+
+      const after = openRaw();
+      expect(userVersion(after)).toBe(1);
+      expect(tableNames(after)).not.toContain('task_dependencies');
+      const indexes = indexNames(after);
+      expect(indexes).not.toContain('tasks_project_id_id');
+      expect(indexes).not.toContain('task_dependencies_depends_on');
+      expect(indexes).not.toContain('archived_tasks_project_id_id');
       after.close();
     });
   });
@@ -355,6 +535,158 @@ describe('DB: スキーマ', () => {
           )
           .all(),
       ).toEqual([{ task_id: id }]);
+      db.close();
+    });
+  });
+
+  // ADR-0061
+  describe('タスク間の依存関係テーブル', () => {
+    it('task_dependencies と archived_task_dependencies の列と必要なインデックスを持つ', () => {
+      const db = openDatabase(dir);
+      expect(columns(db, 'task_dependencies')).toEqual([
+        'project_id',
+        'task_id',
+        'depends_on_task_id',
+        'created_at',
+      ]);
+      expect(columns(db, 'archived_task_dependencies')).toEqual(columns(db, 'task_dependencies'));
+      const indexes = indexNames(db);
+      expect(indexes).toContain('tasks_project_id_id');
+      expect(indexes).toContain('task_dependencies_depends_on');
+      expect(indexes).toContain('archived_tasks_project_id_id');
+      db.close();
+    });
+
+    it('多対多の依存関係を保存でき、重複と自己参照を拒否する', () => {
+      const { db, tasks, projectId } = openFixture();
+      const a = tasks.create(projectId, 'a');
+      const b = tasks.create(projectId, 'b');
+      const c = tasks.create(projectId, 'c');
+      const d = tasks.create(projectId, 'd');
+      const insertDep = db.prepare<[number, number, number, string]>(
+        `INSERT INTO task_dependencies (project_id, task_id, depends_on_task_id, created_at)
+         VALUES (?, ?, ?, ?)`,
+      );
+
+      // a が b, c に依存し、b には a, d が依存する（多対多）
+      insertDep.run(projectId, a, b, T);
+      insertDep.run(projectId, a, c, T);
+      insertDep.run(projectId, d, b, T);
+
+      expect(
+        db
+          .prepare<[number], { depends_on_task_id: number }>(
+            'SELECT depends_on_task_id FROM task_dependencies WHERE task_id = ? ORDER BY depends_on_task_id',
+          )
+          .all(a)
+          .map((r) => r.depends_on_task_id),
+      ).toEqual([b, c]);
+      expect(
+        db
+          .prepare<[number], { task_id: number }>(
+            'SELECT task_id FROM task_dependencies WHERE depends_on_task_id = ? ORDER BY task_id',
+          )
+          .all(b)
+          .map((r) => r.task_id),
+      ).toEqual([a, d]);
+
+      // 重複の拒否
+      expect(constraintCode(() => insertDep.run(projectId, a, b, T))).toBe(
+        'SQLITE_CONSTRAINT_PRIMARYKEY',
+      );
+      // 自己参照の拒否
+      expect(constraintCode(() => insertDep.run(projectId, a, a, T))).toBe(
+        'SQLITE_CONSTRAINT_CHECK',
+      );
+      db.close();
+    });
+
+    it('存在しないタスク・別プロジェクトのタスク・project_id 不一致を複合外部キーで拒否する', () => {
+      const { db, projects, tasks, projectId } = openFixture(['me/api']);
+      const other = projects.create('beta', []);
+      if (!other.ok) throw new Error(other.reason);
+      const a = tasks.create(projectId, 'a');
+      const b = tasks.create(other.id, 'b');
+      const insertDep = db.prepare<[number, number, number, string]>(
+        `INSERT INTO task_dependencies (project_id, task_id, depends_on_task_id, created_at)
+         VALUES (?, ?, ?, ?)`,
+      );
+
+      // 存在しないタスク
+      expect(constraintCode(() => insertDep.run(projectId, 999, a, T))).toBe(
+        'SQLITE_CONSTRAINT_FOREIGNKEY',
+      );
+      expect(constraintCode(() => insertDep.run(projectId, a, 999, T))).toBe(
+        'SQLITE_CONSTRAINT_FOREIGNKEY',
+      );
+      // 別プロジェクトのタスクへの依存
+      expect(constraintCode(() => insertDep.run(projectId, a, b, T))).toBe(
+        'SQLITE_CONSTRAINT_FOREIGNKEY',
+      );
+      // project_id とタスクの所属プロジェクト不一致
+      expect(constraintCode(() => insertDep.run(other.id, a, b, T))).toBe(
+        'SQLITE_CONSTRAINT_FOREIGNKEY',
+      );
+      db.close();
+    });
+
+    it('参照先のタスクを削除すると依存関係がカスケード削除され、完了では残る', () => {
+      const { db, tasks, projectId } = openFixture();
+      const a = tasks.create(projectId, 'a');
+      const b = tasks.create(projectId, 'b');
+      const c = tasks.create(projectId, 'c');
+      const insertDep = db.prepare<[number, number, number, string]>(
+        `INSERT INTO task_dependencies (project_id, task_id, depends_on_task_id, created_at)
+         VALUES (?, ?, ?, ?)`,
+      );
+      insertDep.run(projectId, a, b, T);
+      insertDep.run(projectId, b, c, T);
+
+      // 完了しても依存関係の行は残る
+      tasks.complete(projectId, c);
+      expect(db.prepare('SELECT COUNT(*) AS n FROM task_dependencies').get()).toEqual({ n: 2 });
+
+      // b を削除すると、b が task_id の行も depends_on_task_id の行も消える
+      db.prepare('DELETE FROM tasks WHERE id = ?').run(b);
+      expect(db.prepare('SELECT COUNT(*) AS n FROM task_dependencies').get()).toEqual({ n: 0 });
+      db.close();
+    });
+
+    it('archived_task_dependencies も同じ制約とカスケード削除を持つ', () => {
+      const { db } = openFixture();
+      db.exec(`INSERT INTO archived_projects (id, name, repos, created_at, archived_at)
+        VALUES (10, 'p1', '[]', '${T}', '${T}'), (20, 'p2', '[]', '${T}', '${T}')`);
+      db.exec(`INSERT INTO archived_tasks (id, project_id, title, stage, created_at, archived_at)
+        VALUES (100, 10, 'a', 'ready', '${T}', '${T}'),
+               (101, 10, 'b', 'ready', '${T}', '${T}'),
+               (200, 20, 'c', 'ready', '${T}', '${T}')`);
+      const insertArchivedDep = db.prepare<[number, number, number, string]>(
+        `INSERT INTO archived_task_dependencies (project_id, task_id, depends_on_task_id, created_at)
+         VALUES (?, ?, ?, ?)`,
+      );
+
+      insertArchivedDep.run(10, 100, 101, T);
+      // 重複禁止
+      expect(constraintCode(() => insertArchivedDep.run(10, 100, 101, T))).toBe(
+        'SQLITE_CONSTRAINT_PRIMARYKEY',
+      );
+      // 自己参照禁止
+      expect(constraintCode(() => insertArchivedDep.run(10, 100, 100, T))).toBe(
+        'SQLITE_CONSTRAINT_CHECK',
+      );
+      // 存在しないタスク禁止
+      expect(constraintCode(() => insertArchivedDep.run(10, 100, 999, T))).toBe(
+        'SQLITE_CONSTRAINT_FOREIGNKEY',
+      );
+      // 別アーカイブプロジェクトのタスク参照禁止
+      expect(constraintCode(() => insertArchivedDep.run(10, 100, 200, T))).toBe(
+        'SQLITE_CONSTRAINT_FOREIGNKEY',
+      );
+      // カスケード削除
+      db.prepare('DELETE FROM archived_tasks WHERE id = ?').run(101);
+      expect(db.prepare('SELECT COUNT(*) AS n FROM archived_task_dependencies').get()).toEqual({
+        n: 0,
+      });
       db.close();
     });
   });
@@ -680,6 +1012,44 @@ describe('DB: プロジェクト', () => {
       expect(projects.archive(projectId)).toEqual({ ok: true });
       const again = projects.create('alpha', ['me/api']);
       expect(again.ok).toBe(true);
+      db.close();
+    });
+
+    // ADR-0061
+    it('削除で完了済みタスク間の依存関係が archived_task_dependencies へ移り、他プロジェクトには影響しない', () => {
+      const { db, projects, tasks, projectId } = openFixture(['me/api']);
+      const other = projects.create('beta', []);
+      if (!other.ok) throw new Error(other.reason);
+
+      const a = tasks.create(projectId, 'a');
+      const b = tasks.create(projectId, 'b');
+      const c = tasks.create(other.id, 'c');
+      const d = tasks.create(other.id, 'd');
+      const insertDep = db.prepare<[number, number, number, string]>(
+        `INSERT INTO task_dependencies (project_id, task_id, depends_on_task_id, created_at)
+         VALUES (?, ?, ?, ?)`,
+      );
+      insertDep.run(projectId, a, b, T);
+      insertDep.run(other.id, c, d, T);
+      tasks.complete(projectId, a);
+      tasks.complete(projectId, b);
+
+      expect(projects.archive(projectId)).toEqual({ ok: true });
+
+      expect(
+        db
+          .prepare(
+            'SELECT project_id, task_id, depends_on_task_id, created_at FROM archived_task_dependencies',
+          )
+          .all(),
+      ).toEqual([{ project_id: projectId, task_id: a, depends_on_task_id: b, created_at: T }]);
+      expect(
+        db
+          .prepare(
+            'SELECT project_id, task_id, depends_on_task_id, created_at FROM task_dependencies',
+          )
+          .all(),
+      ).toEqual([{ project_id: other.id, task_id: c, depends_on_task_id: d, created_at: T }]);
       db.close();
     });
   });
