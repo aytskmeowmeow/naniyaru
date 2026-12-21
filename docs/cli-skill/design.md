@@ -59,7 +59,7 @@ AI エージェントが別リポジトリ等の作業中にも `naniyaru` CLI �
 
 ### 非機能要件
 
-- N1: `SKILL.md` 内に記載する `naniyaru` のコマンド・サブコマンド・オプション・ステージ値・環境変数名はすべて現行 CLI（`src/cli/` およびステージ定義 `src/shared/task.ts`）と一致し、存在しないコマンド・オプションを含まない。
+- N1: `SKILL.md` 内に記載する `naniyaru` のコマンド・サブコマンド・オプション・ステージ値・環境変数名はすべて現行 CLI（`src/cli/`、`src/shared/types.ts` の `STAGES`、`src/shared/task.ts` の `isStage`）と一致し、存在しないコマンド・オプションを含まない。
 - N2: `SKILL.md` は薄いガイドに留め（150 行以内）、CLI の全オプション一覧・JSON 出力スキーマの網羅記述やメモ文字数上限のような変わりやすい内部数値をハードコードしない。
 - N3: リポジトリ開発用スキル（`.claude/skills/`）と配置を分離し、`.claude/skills/` および CLI 本体コード（`src/cli/`）を変更しない。
 - N4: 既存の `npm run typecheck`・`npm run lint`・`npm test`・`npm run build` がすべて成功する。
