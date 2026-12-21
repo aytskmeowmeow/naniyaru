@@ -3,6 +3,7 @@ import tseslint from 'typescript-eslint';
 import reactHooks from 'eslint-plugin-react-hooks';
 import prettier from 'eslint-config-prettier';
 import globals from 'globals';
+import { localPlugin } from './scripts/eslint-plugin-local.mjs';
 
 const DOM_GENERIC_QUERY_MESSAGE =
   'querySelector / querySelectorAll / closest に型引数を渡すことは禁止です。' +
@@ -12,6 +13,14 @@ const DOM_GENERIC_QUERY_MESSAGE =
 
 export default tseslint.config(
   { ignores: ['node_modules', 'out', 'dist'] },
+  {
+    plugins: { local: localPlugin },
+    // 後続ブロックで別の processor を指定すると、その対象ファイルでは自己抑制対策が上書きされる
+    processor: 'local/preserve-disable-description',
+    rules: {
+      'local/require-disable-description': 'error',
+    },
+  },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
