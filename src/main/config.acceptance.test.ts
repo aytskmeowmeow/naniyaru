@@ -8,6 +8,7 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
+// ADR-0062
 describe('config.json のポーリング間隔の既定値', (): void => {
   let dir: string;
 
