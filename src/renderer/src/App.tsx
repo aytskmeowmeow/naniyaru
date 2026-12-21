@@ -1,8 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
-import type { BlockerView, BoardSnapshot, IssueKey } from '../../shared/types';
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type JSX } from 'react';
+import type { BlockerView, BoardSnapshot, Card, IssueKey, Stage } from '../../shared/types';
 import { STAGE_LABEL, STAGES } from '../../shared/types';
 import { CardView } from './CardView';
 import { ProjectSettings } from './ProjectSettings';
+import {
+  dropStage,
+  dropStageAtPoint,
+  isOwnDrag,
+  STAGE_ATTR,
+  stageFromAttr,
+  WINDOW_DRAG_ID,
+  type DragState,
+} from './dragStage';
 import { editButtonSelector, shouldRestoreEditFocus } from './editFocus';
 import { TaskEditor, type TaskActions } from './TaskEditor';
 
@@ -98,6 +107,76 @@ export function App({ projectName }: { projectName: string }): JSX.Element {
   }, [closeEditor]);
 
   useEffect(() => window.naniyaru.onOpenSettings(openSettings), [openSettings]);
+
+  // ドラッグ中の状態。判定は同期で読める ref、見た目（半透明・強調）は state。
+  // 半透明の反映は dragstart の同期処理では行わず、次のフレームに遅らせる（ドラッグ画像のため）
+  const dragRef = useRef<DragState | null>(null);
+  const dragRafRef = useRef<number | null>(null);
+  const [draggingId, setDraggingId] = useState<number | null>(null);
+  const [overStage, setOverStage] = useState<Stage | null>(null);
+
+  const clearDrag = useCallback((): void => {
+    if (dragRafRef.current !== null) {
+      cancelAnimationFrame(dragRafRef.current);
+      dragRafRef.current = null;
+    }
+    dragRef.current = null;
+    setDraggingId(null);
+    setOverStage(null);
+  }, []);
+
+  const onCardDragStart = useCallback((card: Card): void => {
+    const drag: DragState = { taskId: card.task.id, fromStage: card.stage };
+    dragRef.current = drag;
+    dragRafRef.current = requestAnimationFrame(() => {
+      dragRafRef.current = null;
+      if (dragRef.current === drag) setDraggingId(drag.taskId);
+    });
+  }, []);
+
+  // dragend が届かないことがあるため、ボタンが押されていない mousemove でも state を消す
+  useEffect(() => {
+    const onMove = (e: MouseEvent): void => {
+      if (e.buttons === 0 && dragRef.current !== null) clearDrag();
+    };
+    window.addEventListener('mousemove', onMove);
+    return () => window.removeEventListener('mousemove', onMove);
+  }, [clearDrag]);
+
+  const onColumnDragOver = (e: DragEvent<HTMLElement>, stage: Stage): void => {
+    // このウィンドウで始めたドラッグでなければ落とせない。残っていた掴んだ状態は消す（D7）
+    if (!isOwnDrag(e.dataTransfer.types, WINDOW_DRAG_ID)) {
+      if (dragRef.current !== null) clearDrag();
+      return;
+    }
+    if (dropStage(dragRef.current, stage) === null) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    setOverStage(stage);
+  };
+
+  const onColumnDragLeave = (e: DragEvent<HTMLElement>, stage: Stage): void => {
+    if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
+    setOverStage((prev) => (prev === stage ? null : prev));
+  };
+
+  const onColumnDrop = (e: DragEvent<HTMLElement>, stage: Stage): void => {
+    const drag = dragRef.current;
+    if (drag === null) return;
+    e.preventDefault();
+    // 離した位置の列が、drop を受けた列と同じかを確かめる（直前に通った列で発火することがある）
+    const pointStage = stageFromAttr(
+      document
+        .elementFromPoint(e.clientX, e.clientY)
+        ?.closest(`[${STAGE_ATTR}]`)
+        ?.getAttribute(STAGE_ATTR) ?? null,
+    );
+    const target = dropStageAtPoint(drag, stage, pointStage);
+    clearDrag();
+    if (target === null) return;
+    // 失敗しても何も表示しない（D6）。成功時はボードの更新に任せる
+    window.naniyaru.setTaskStage(drag.taskId, target).catch(() => undefined);
+  };
 
   const jumpTo = useCallback((key: IssueKey): boolean => {
     const el = cardEls.current.get(key);
@@ -250,7 +329,15 @@ export function App({ projectName }: { projectName: string }): JSX.Element {
         {STAGES.map((stage) => {
           const cards = board.cards.filter((c) => c.stage === stage);
           return (
-            <section key={stage} className={`column column-${stage}`}>
+            <section
+              key={stage}
+              data-stage={stage}
+              className={`column column-${stage} ${overStage === stage ? 'column-drop-over' : ''}`}
+              onDragEnter={(e) => onColumnDragOver(e, stage)}
+              onDragOver={(e) => onColumnDragOver(e, stage)}
+              onDragLeave={(e) => onColumnDragLeave(e, stage)}
+              onDrop={(e) => onColumnDrop(e, stage)}
+            >
               <h2>
                 {STAGE_LABEL[stage]} <span className="count">{cards.length}</span>
               </h2>
@@ -265,6 +352,9 @@ export function App({ projectName }: { projectName: string }): JSX.Element {
                       (highlight === card.key || card.aliasKeys.includes(highlight))
                     }
                     onJump={onJump}
+                    dragging={draggingId === card.task.id}
+                    onDragStart={onCardDragStart}
+                    onDragEnd={clearDrag}
                     onEdit={() => openEditor(card.task.id)}
                     registerRef={registerRef}
                   />
