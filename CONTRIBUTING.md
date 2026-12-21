@@ -1,0 +1,149 @@
+# 開発ガイド
+
+利用者向けドキュメントは [README.md](README.md) を参照してください。
+
+- Electron + TypeScript + React + Vite（electron-vite）
+- GitHub 連携は `gh` CLI（`gh auth login` 済みの認証を使う。トークンはアプリで扱わない）
+- ローカルデータ（プロジェクト・タスク・メモ・関連リンク）は `better-sqlite3`（`~/Library/Application Support/naniyaru/naniyaru.db`）
+
+## 開発環境のセットアップ
+
+```bash
+gh auth status          # 認証済みであること
+npm install             # postinstall で better-sqlite3 を Electron 向けにリビルドする
+```
+
+`config.json` は任意です。無いときは [config.example.json](config.example.json) と同じ既定値で動きます（`repos` は空）。
+
+設定を変えるときは [config.example.json](config.example.json) をコピーして `config.json` を作ります。コピーしたら、起動前に `repos` を自分のリポジトリに書き換えるか消してください。`owner/name` のまま起動すると、`gh` の確認なしに「default」プロジェクトへ取り込まれ、プロジェクト設定で外す必要があります。置き場所は次のどちらか（先に見つかった方を使う）です。
+
+1. `~/Library/Application Support/naniyaru/config.json`（リポジトリ外。推奨）
+2. 開発時のみ: プロジェクト直下の `config.json`（`.gitignore` 対象）
+
+## コマンド
+
+| コマンド                   | 内容                                                                               |
+| -------------------------- | ---------------------------------------------------------------------------------- |
+| `npm run dev`              | 開発起動（ウィンドウも開く）                                                       |
+| `npm run build`            | 型チェック + ESLint + `lint:adr` + アプリ・CLI ビルド                              |
+| `npm run build:cli`        | CLI（`out/cli/index.js`）のみビルド                                                |
+| `npm run cli -- <args...>` | ビルド済み CLI（`ELECTRON_RUN_AS_NODE=1 electron out/cli/index.js`）を実行         |
+| `npm run preview`          | ビルド済みアプリのプレビュー起動（`electron-vite preview`）                        |
+| `npm test`                 | テスト実行（Vitest: ユニットテスト・受け入れテスト・lint ルールテスト）            |
+| `npm run typecheck`        | TypeScript 型チェック（`tsconfig.node.json` / `tsconfig.web.json`）                |
+| `npm run lint`             | ESLint + `lint:adr`（ADR 整合チェック）                                            |
+| `npm run lint:adr`         | `scripts/check-adr.mjs` による ADR 整合チェック単体実行                            |
+| `npm run format`           | Prettier で整形                                                                    |
+| `npm run format:check`     | Prettier のフォーマットチェック                                                    |
+| `npm run dist`             | `dist/mac-arm64/naniyaru.app` を作成（ビルド + electron-builder + アドホック署名） |
+
+`postinstall` は `npm install` 時に `better-sqlite3` を Electron 向けにリビルドするライフサイクルフックです。
+
+## .app のビルドと開発版の注意点
+
+1. `npm run dist` で `dist/mac-arm64/naniyaru.app` ができます（個人用のためアドホック署名のみ）
+2. `/Applications` などへコピーして起動すると、ウィンドウを開いている間だけ Dock とアプリメニューが出て、全部閉じるとメニューバーにだけ常駐します
+3. パッケージ版は `~/Library/Application Support/naniyaru/config.json` だけを読みます（プロジェクト直下の `config.json` は読みません）
+4. 開発版（`npm run dev`）とは多重起動できません。同時に起動すると後から起動した方が終了します
+5. 開発版（`npm run dev`）では自動アップデートを行いません
+
+## リリースの手順
+
+```bash
+# 1. バージョンだけ上げる（コミットとタグは作らない）
+npm version patch --no-git-tag-version
+
+# 2. package.json と package-lock.json をコミットする
+#    メッセージは「英語の1行サマリ + 空行 + 日本語の本文」（例: bump version to <version>）
+git add package.json package-lock.json
+git commit
+
+# 3. タグを作って push する（タグは package.json のバージョンと一致させる）
+git tag -a v<version> -m "v<version>"
+git push origin main v<version>
+```
+
+`npm version patch` をそのまま使うと、コミットメッセージがバージョン番号だけになるため使わないでください。タグと `package.json` のバージョンが一致しないと、ワークフローは失敗します。
+
+[.github/workflows/release.yml](.github/workflows/release.yml) が macOS ランナーでテストとビルドを行い、`naniyaru-mac-arm64.zip` とそのチェックサム（`naniyaru-mac-arm64.zip.sha256`）を Release に添付します。使う権限は `GITHUB_TOKEN` だけで、secret は不要です。
+
+## 動作確認の手順
+
+1. `npm test` と `npm run build` が通る（循環依存・ブロッカー closed・別リポジトリ・CLI・lint ルールのケースを含む）
+2. `npm run dev` で起動すると、メニューバーに「着手 N」が出る（N は着手可能の件数）
+   - メニューバーの項目をクリックすると最後に開いたウィンドウが開閉し、右クリックでプロジェクト一覧・「新しいプロジェクト…」・「今すぐ更新」・バージョン表示・アップデート操作・「終了」が出る
+   - `Cmd+Shift+T`（`shortcut`）でウィンドウを呼び出せる
+3. 紐づけ: タスクを作り、カードの「編集」から開く編集モーダルで対象リポジトリの Issue を紐づける
+   - Issue だけのカードはボードに出ない。紐づけたタスクのカードに、Issue の番号（リンク）・担当者・ブロッカー・PR が載り、タスクのステージが計算ステージに応じて更新される
+4. 依存関係: 対象リポジトリで Issue A に「blocked by B」を設定する（Issue 画面の Relationships）。A・B それぞれのタスクを作って Issue を紐づけておく
+   - A のタスクが「待機」に入り、ブロッカー B の番号・タイトル・ステージが出る
+   - B のタスクのカードに「このIssueが待たせているタスク」欄と `#A` が出る
+   - ブロッカーの番号をクリックすると、B を紐づけたタスクのカードへスクロールしてハイライトする
+   - B を close すると、次のポーリング（または「今すぐ更新」）で A のタスクが「着手可能」に移り、デスクトップ通知が出る
+5. 循環: A と B を互いに blocked by にすると、両方のタスクのカードに循環依存の警告が出る
+6. マージ待ち: Issue を `Closes #n` で参照する PR を作ると、紐づけたタスクが「マージ待ち」に入り、ゴール・PR 番号・CI・レビュー・コンフリクトが出る
+7. メモと関連リンク: タスクのカードの「編集」から開く編集モーダルで操作する
+   - メモを入力して欄の外をクリックすると保存され、カードに 📝 アイコンとメモが表示される（メモはタスク固有で、Issue を紐づけ・付け替えても変わらない）
+   - メモ内の `https://` の URL はリンクになり既定ブラウザで開く（`http://` などはリンクにしない）
+   - 関連リンク（最大 5 件、`https://` のみ、ラベル省略時はホスト名表示）を追加・編集・削除でき、アプリを再起動してもメモと関連リンクが残っている
+8. CLI 連携: `npm run build` 後、`npm run cli -- status` やタスクの作成・更新を実行すると、起動中のアプリのボードへ即時反映される
+9. エラー表示: `config.json` を壊す、ネットワークを切る、`gh auth logout` すると、画面上部にエラーが出てメニューバーが「着手 !」になる（`config.json` を消してもエラーにはならず、既定値で動く）
+
+## 設計メモ
+
+```
+src/
+  main/             Electron メインプロセス
+    index.ts        トレイ・IPC・ポーリング・通知・更新起動制御
+    gh.ts           gh を execFile（シェルなし）で実行し、エラーを分類する
+    ghParse.ts      gh の JSON を型ガードで検証して読む
+    exec.ts         外部コマンド実行ヘルパー
+    fetcher.ts      Issue / PR / 依存関係の取得と、本文パースへのフォールバック
+    config.ts       config.json の読み込みと検証（無いときは既定値）
+    windows.ts      プロジェクトごとのウィンドウと作成画面、Dock の出し入れ
+    appMenu.ts      アプリメニュー
+    db.ts           プロジェクト・タスク・メモ・関連リンク・app_state（SQLite）
+    autoUpdate.ts   更新確認・ダウンロード・入れ替えの状態遷移
+    updater.ts      リリース取得・SHA-256 / codesign / バンドル検証・.app 入れ替え
+    reloadServer.ts CLI からのリロード通知を受け取る Unix ドメインソケットサーバー
+    reloadHandler.ts リロード要求の適用処理
+  preload/
+    index.ts        contextBridge で window.naniyaru を公開
+  renderer/         React の画面
+    index.html
+    src/
+      App.tsx / Root.tsx / main.tsx / styles.css
+      CardView.tsx / TaskSection.tsx / PrRow.tsx / Memo.tsx / Linkified.tsx / ReasonLines.tsx
+      TaskEditor.tsx / editFocus.ts
+      ProjectSettings.tsx / CreateProject.tsx
+      env.d.ts
+  shared/           型・純粋関数とテスト
+    types.ts / ipc.ts
+    stage.ts        ステージ計算・循環依存検出（純粋関数）
+    parse.ts        Blocked by 本文パース・リポジトリ/参照パース・URL 判定
+    task.ts / taskOps.ts / taskUrl.ts
+    project.ts / projectForm.ts
+    version.ts
+  cli/              同梱 CLI（ローカル SQLite 直接読み書き）
+    index.ts / args.ts / run.ts / format.ts / gitRemote.ts / types.ts
+resources/
+  cli/naniyaru      .app 同梱の CLI ラッパースクリプト
+scripts/
+  check-adr.mjs     ADR 整合チェックスクリプト（npm run lint:adr）
+  lint-rules.test.mjs
+```
+
+- **ステージ計算**: `src/shared/stage.ts` の純粋関数で計算する。ブロッカーは GraphQL（`blockedBy` / `blocking`）で取得し、取得できない場合は本文の `Blocked by` 行パースへフォールバックする。紐づく PR は `closingIssuesReferences` で取得し、循環依存は Tarjan 法で検出する。マージ可能判定は CI が `SUCCESS` かつレビューが `APPROVED` かつ `MERGEABLE` のときだけ
+- **CLI とアプリの連携**: CLI はローカル SQLite DB を直接読み書きする。アプリが起動中なら書き込み後に `reloadServer.ts` の Unix ドメインソケット経由でボードへ即時反映する。`.app` 同梱の `resources/cli/naniyaru` は `.app` 内の Electron バイナリを `ELECTRON_RUN_AS_NODE=1` で起動するためシステム Node.js に依存しない
+- **セキュリティ**: `contextIsolation: true` / `nodeIntegration: false` / `sandbox: true`。メインとレンダラーは preload 経由の IPC だけでやり取りし、IPC は送り元を検証する。外部リンクは `https:` だけを `shell.openExternal` で開き、ウィンドウ内の遷移と新規ウィンドウは拒否する
+- **gh の実行**: 引数はすべて定数か、検証済みの値を個別の要素として渡す。GraphQL の owner / name は `gh` の `{owner}` / `{repo}` プレースホルダを使い、値は `GH_REPO` 環境変数で渡す（文字列連結しない）
+- **プライバシー・データ**: メモやタスク DB の中身は GitHub に送らず、ログにも出さない
+- **取得上限**: 1 リポジトリあたり open の Issue は新しい順に 100 件まで（超えたら画面に注意を出す）
+
+## 仕様書・ADR
+
+このプロジェクトの仕様の正は `docs/adr/` にあります。
+
+- [有効な ADR の索引](docs/adr/active/README.md) — 現在の仕様一覧
+- [ADR 運用概要](docs/adr/README.md) — 運用の概要とテンプレート
+- `docs/<slug>/` — 各タスクの設計・実装経緯の記録（`design.md` / `impl.md` など）

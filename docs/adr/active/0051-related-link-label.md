@@ -4,7 +4,7 @@
 - 決定日: 2026-12-20
 - 出典: docs/task-links D2・D10・D13（design.md の決定事項）
 - 置き換え元: なし
-- テスト: 未作成（一部）。`src/main/taskUrls.acceptance.test.ts` の `it('AC-2: URL とラベルは前後の空白を除いて保存する')`・`it('AC-5: ラベルは前後の空白を除いて 100 文字まで')`、`src/shared/taskUrl.acceptance.test.ts` の `it('AC-12: ラベルがあればラベル、空ならホスト名（ポートなし・小文字）')`、`src/shared/taskUrl.test.ts` の `describe('linkDisplayText')`。カードと編集ビューがこの文字を出すことを確かめるテストは未作成（画面のテストの仕組みが無い）
+- テスト: 未作成（一部）。`src/main/taskUrls.acceptance.test.ts` の `it('AC-2: URL とラベルは前後の空白を除いて保存する')`・`it('AC-5: ラベルは前後の空白を除いて 100 文字まで')`、`src/shared/taskUrl.acceptance.test.ts` の `describe('関連リンクの表示の文字（受け入れ）')`（AC-12: ラベルがあればラベル、空ならホスト名（ポートなし・小文字））、`src/shared/taskUrl.test.ts` の `describe('linkDisplayText')`。カードと編集ビューがこの文字を出すことを確かめるテストは未作成（画面のテストの仕組みが無い）
 
 ## 決定
 

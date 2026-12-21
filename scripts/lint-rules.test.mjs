@@ -25,9 +25,9 @@ describe('ESLint: @typescript-eslint/explicit-function-return-type', () => {
       ].join('\n'),
     );
     const ruleIds = messages.map((m) => m.ruleId);
-    expect(ruleIds.filter((id) => id === '@typescript-eslint/explicit-function-return-type')).toHaveLength(
-      2,
-    );
+    expect(
+      ruleIds.filter((id) => id === '@typescript-eslint/explicit-function-return-type'),
+    ).toHaveLength(2);
   });
 
   it('戻り値型を明示した関数と式としての短いコールバックは許可する', async () => {
@@ -163,5 +163,283 @@ describe('checkAdrConsistency (scripts/check-adr.mjs)', () => {
     expect(errors[0]).toContain('ny-adr');
     expect(errors[1]).toContain('src/shared/stale.test.ts:3');
     expect(errors[1]).toContain('ADR-9999');
+  });
+});
+
+/**
+ * ADR-0010 のテスト欄と、src/shared/sample.test.ts を置いた一時リポジトリを作る。
+ * @param {string} testField `- テスト:` の後ろの本文
+ * @param {string[] | null} testLines テストファイルの行（null なら置かない）
+ * @returns {string}
+ */
+function createRepoWithTestRef(testField, testLines) {
+  const dir = createTempRepo();
+  fs.writeFileSync(
+    path.join(dir, 'docs', 'adr', 'active', '0010-sample.md'),
+    `# ADR-0010. 名指し\n\n- テスト: ${testField}\n`,
+  );
+  fs.writeFileSync(
+    path.join(dir, 'docs', 'adr', 'active', '0011-other.md'),
+    '# ADR-0011. 別\n\n- テスト: 既存。\n',
+  );
+  if (testLines) {
+    fs.writeFileSync(path.join(dir, 'src', 'shared', 'sample.test.ts'), testLines.join('\n'));
+  }
+  return dir;
+}
+
+describe('checkAdrConsistency: テスト欄が名指ししたテストのテスト側の ID', () => {
+  const FILE = '`src/shared/sample.test.ts`';
+
+  it.each([
+    [
+      '直前のコメントに ID がある',
+      `${FILE} の \`describe('a')\``,
+      ['// ADR-0010', "describe('a', () => {", '});'],
+    ],
+    [
+      '名前に ID がある',
+      `${FILE} の \`describe('a（ADR-0010）')\``,
+      ["describe('a（ADR-0010）', () => {", '});'],
+    ],
+    [
+      '続くコメントの行の 2 行目に ID がある',
+      `${FILE} の \`describe('a')\``,
+      ['// 説明', '// ADR-0010', "describe('a', () => {", '});'],
+    ],
+    [
+      '字下げしたコメントに ID がある',
+      `${FILE} の \`describe('b')\``,
+      ["describe('a', () => {", '  // ADR-0010', "  describe('b', () => {", '  });', '});'],
+    ],
+    [
+      'describe の中の it にだけ ID がある',
+      `${FILE} の \`describe('a')\``,
+      ["describe('a', () => {", '  // ADR-0010', "  it('x', () => {});", '});'],
+    ],
+    [
+      '中に空行がある describe の、空行の後の it にだけ ID がある',
+      `${FILE} の \`describe('a')\``,
+      [
+        "describe('a', () => {",
+        "  it('x', () => {});",
+        '',
+        '  // ADR-0010',
+        "  it('y', () => {});",
+        '});',
+      ],
+    ],
+    [
+      '中に字下げ 0 の行を含むテンプレートリテラルがある describe の、その後の it にだけ ID がある',
+      `${FILE} の \`describe('a')\``,
+      [
+        "describe('a', () => {",
+        "  it('x', () => {",
+        '    const s = `',
+        'echo hi',
+        '`;',
+        '  });',
+        '  // ADR-0010',
+        "  it('y', () => {});",
+        '});',
+      ],
+    ],
+    [
+      '入れ子の奥の it にだけ ID がある',
+      `${FILE} の \`describe('a')\``,
+      [
+        "describe('a', () => {",
+        "  describe('b', () => {",
+        '    // ADR-0010',
+        "    it('x', () => {});",
+        '  });',
+        '});',
+      ],
+    ],
+    [
+      '同じ名前が複数あり、1 つだけに ID がある',
+      `${FILE} の \`it('x')\``,
+      [
+        "describe('a', () => {",
+        "  it('x', () => {});",
+        '});',
+        "describe('b', () => {",
+        '  // ADR-0010',
+        "  it('x', () => {});",
+        '});',
+      ],
+    ],
+    [
+      'テスト側の名前が " で書かれている',
+      `${FILE} の \`it('x')\``,
+      ['// ADR-0010', 'it("x", () => {});'],
+    ],
+    [
+      'テスト側の名前がテンプレートリテラル',
+      `${FILE} の \`it('x')\``,
+      ['// ADR-0010', 'it(`x`, () => {});'],
+    ],
+    [
+      'it の名指し',
+      `${FILE} の \`it('x')\``,
+      ["describe('a', () => {", '  // ADR-0010', "  it('x', () => {});", '});'],
+    ],
+    [
+      'describe の中の it.each にだけ ID がある',
+      `${FILE} の \`describe('a')\``,
+      [
+        "describe('a', () => {",
+        '  // ADR-0010',
+        '  it.each([1])(',
+        "    'x %s',",
+        '    () => {},',
+        '  );',
+        '});',
+      ],
+    ],
+    [
+      '呼び出しの形でない `it.each` や裸の it の名前は名指しとして読まない',
+      `${FILE} の \`describe('a')\`（\`it.each\` で回す、\`it renders\`）`,
+      ['// ADR-0010', "describe('a', () => {", '});'],
+    ],
+  ])('OK: %s', (_label, testField, testLines) => {
+    expect(checkAdrConsistency(createRepoWithTestRef(testField, testLines))).toEqual([]);
+  });
+
+  it.each([
+    [
+      'ID が無い',
+      `${FILE} の \`describe('a')\``,
+      ["describe('a', () => {", "  it('x', () => {});", '});'],
+      'ADR-0010 がありません',
+    ],
+    [
+      '別の ADR の ID だけがある',
+      `${FILE} の \`describe('a')\``,
+      ['// ADR-0011', "describe('a', () => {", '});'],
+      'ADR-0010 がありません',
+    ],
+    [
+      '外側の describe にだけ ID がある',
+      `${FILE} の \`it('x')\``,
+      ['// ADR-0010', "describe('a', () => {", "  it('x', () => {});", '});'],
+      'ADR-0010 がありません',
+    ],
+    [
+      '名指しした describe の後ろの別の describe / it にだけ ID がある',
+      `${FILE} の \`describe('a')\``,
+      [
+        "describe('a', () => {",
+        "  it('x', () => {});",
+        '});',
+        '// ADR-0010',
+        "describe('b', () => {",
+        '});',
+      ],
+      'ADR-0010 がありません',
+    ],
+    [
+      'it の名指しに、同じ名前の describe だけがある',
+      `${FILE} の \`it('a')\``,
+      ['// ADR-0010', "describe('a', () => {", '});'],
+      "に `it('a')` がありません（同じ名前の `describe('a')` ならあります）",
+    ],
+    [
+      '名指しした describe が `}));` で終わる 1 行で、後ろの describe にだけ ID がある',
+      `${FILE} の \`describe('a')\``,
+      ["describe('a', () => it('x', () => {}));", '// ADR-0010', "describe('b', () => {", '});'],
+      'ADR-0010 がありません',
+    ],
+    [
+      '名指しした describe が 1 行で、後ろの describe にだけ ID がある',
+      `${FILE} の \`describe('a')\``,
+      ["describe('a', () => {});", '// ADR-0010', "describe('b', () => {", '});'],
+      'ADR-0010 がありません',
+    ],
+    [
+      '名指しした describe の閉じが `}, 10_000);` の形で、後ろの describe にだけ ID がある',
+      `${FILE} の \`describe('a')\``,
+      [
+        "describe('a', () => {",
+        "  it('x', () => {});",
+        '}, 10_000);',
+        "describe('b', () => {",
+        '  // ADR-0010',
+        "  it('y', () => {});",
+        '});',
+      ],
+      'ADR-0010 がありません',
+    ],
+    [
+      '名指しの形が違う（空白入り）',
+      `${FILE} の \`describe ('a')\``,
+      ['// ADR-0010', "describe('a', () => {", '});'],
+      'は名指しの形になっていません',
+    ],
+    [
+      '名指しの形が違う（1 つのバッククォートに 2 つ）',
+      `${FILE} の \`describe('a') の it('b')\``,
+      ['// ADR-0010', "describe('a', () => {", '});'],
+      'は名指しの形になっていません',
+    ],
+    [
+      '名指しの形が違う（test）',
+      `${FILE} の \`test('a')\``,
+      ['// ADR-0010', "test('a', () => {});"],
+      'は名指しの形になっていません',
+    ],
+    [
+      'コメントと describe の間に空行がある',
+      `${FILE} の \`describe('a')\``,
+      ['// ADR-0010', '', "describe('a', () => {", '});'],
+      'ADR-0010 がありません',
+    ],
+    [
+      'テストファイルが無い',
+      `${FILE} の \`describe('a')\``,
+      null,
+      'テストファイル src/shared/sample.test.ts がありません',
+    ],
+    [
+      'その名前が無い',
+      `${FILE} の \`describe('b')\``,
+      ['// ADR-0010', "describe('a', () => {", '});'],
+      'テスト欄を「- テスト: 未作成（一部）」か「- テスト: 未作成」に直してください',
+    ],
+    [
+      '名指しの前にパスが無い',
+      "`describe('a')`",
+      ['// ADR-0010', "describe('a', () => {", '});'],
+      'テストファイルのパスがありません',
+    ],
+    [
+      '名前に同じ引用符を含む名指し',
+      `${FILE} の \`it('it's')\``,
+      ['// ADR-0010', 'it("it\'s", () => {});'],
+      '名前に \' を含むときは "<名前>" で囲む',
+    ],
+  ])('エラー: %s', (_label, testField, testLines, expected) => {
+    const errors = checkAdrConsistency(createRepoWithTestRef(testField, testLines));
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('docs/adr/active/0010-sample.md:3');
+    expect(errors[0]).toContain(expected);
+    expect(errors[0]).toContain('ny-adr');
+  });
+
+  it('名指しごとに直前のテストファイルのパスで照合する', () => {
+    const dir = createRepoWithTestRef(
+      `${FILE} の \`describe('a')\`、\`src/shared/other.test.ts\` の \`describe('b')\``,
+      ['// ADR-0010', "describe('a', () => {", '});'],
+    );
+    fs.writeFileSync(
+      path.join(dir, 'src', 'shared', 'other.test.ts'),
+      "describe('b', () => {\n});\n",
+    );
+
+    const errors = checkAdrConsistency(dir);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain(
+      "src/shared/other.test.ts の `describe('b')` に ADR-0010 がありません",
+    );
   });
 });
