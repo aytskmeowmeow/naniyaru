@@ -1,0 +1,210 @@
+name: Release PR
+
+# main への push のたびに、次のどちらかを行う
+# - main の package.json のバージョンの Release が無い（リリース用 PR のマージ直後など）: タグを作ってリリースする
+# - ある: そのバージョンの patch を上げるリリース用 PR を作る・更新する
+# リリース用ブランチへの手の push（minor / major に上げたとき）では、PR のタイトルと本文だけを直す
+# （このワークフローが GITHUB_TOKEN で push しても、ワークフローは起動しないので繰り返さない）
+on:
+  push:
+    branches: [main, release/next]
+
+permissions:
+  contents: read
+
+# 実行中の run があれば、その後に最新の 1 件だけを処理する（待機中の run は新しい run が来るとキャンセルされる）
+# ブランチごとに分け、リリース用ブランチへの push で main の待機中の run がキャンセルされないようにする
+concurrency:
+  group: release-pr-${{ github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  RELEASE_BRANCH: release/next
+
+jobs:
+  decide:
+    if: github.ref_name == 'main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      release: ${{ steps.check.outputs.release }}
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: main のバージョンの Release があるか確認
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
+          err="${RUNNER_TEMP}/release-view.err"
+          # gh の「release not found」の文言で Release が無いことを見分ける。文言が変わったら、下の else で止まる
+          if gh release view "v${version}" > /dev/null 2>"${err}"; then
+            echo "v${version} の Release があるので、リリース用 PR を作る・更新する"
+            echo "release=false" >> "${GITHUB_OUTPUT}"
+          elif grep -q "release not found" "${err}"; then
+            echo "v${version} の Release が無いので、リリースする"
+            echo "release=true" >> "${GITHUB_OUTPUT}"
+          else
+            # ネットワークなどのエラーで誤ってリリースしないよう、ここで止める
+            cat "${err}" >&2
+            exit 1
+          fi
+
+  tag:
+    needs: decide
+    if: needs.decide.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: v${{ needs.decide.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: タグが無ければ作って push する
+        run: |
+          # --exit-code は、一致が無いと 2、ネットワークや認証の失敗では別の値を返す
+          status=0
+          git ls-remote --exit-code --tags origin "refs/tags/${TAG}" > /dev/null || status=$?
+          if [ "${status}" -eq 0 ]; then
+            # 前回の Release の作成が途中で失敗したときは、そのタグでやり直す
+            echo "タグ ${TAG} は既にあるので、そのまま使う"
+            exit 0
+          elif [ "${status}" -ne 2 ]; then
+            echo "タグ ${TAG} があるかを調べられませんでした（git ls-remote の終了コード ${status}）" >&2
+            exit "${status}"
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "${TAG}" -m "${TAG}" "${GITHUB_SHA}"
+          git push origin "refs/tags/${TAG}"
+
+  release:
+    needs: [decide, tag]
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: v${{ needs.decide.outputs.version }}
+
+  pr:
+    needs: decide
+    if: needs.decide.outputs.release == 'false'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BASE_VERSION: ${{ needs.decide.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: 上げるバージョンを決める
+        id: plan
+        run: |
+          # 古い run を再実行したときなど、main がこの run の commit より先に進んでいたら何もしない
+          # （古い main から作り直すと、新しい変更が PR から落ちる。最新の main の run に任せる）
+          git fetch --depth=1 origin main
+          if [ "$(git rev-parse FETCH_HEAD)" != "${GITHUB_SHA}" ]; then
+            echo "main がこの run の commit より先に進んでいるので、何もしない"
+            echo "skip=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          number="$(bash .github/scripts/release-pr.sh find)"
+          lease=""
+
+          # main のバージョンの patch を 1 つ上げたもの（X.Y.Z の形だけを扱う。prerelease は扱わない）
+          next="$(node -p "const [a, b, c] = process.argv[1].split('.').map(Number); [a, b, c + 1].join('.')" "${BASE_VERSION}")"
+
+          # 開いているリリース用 PR の上で手で上げたバージョンが大きければ、それを保つ
+          if [ -n "${number}" ]; then
+            git fetch --depth=1 origin "${RELEASE_BRANCH}"
+            # 読んだ後に人が push したコミットを force push で消さないよう、読んだ時点のコミットを覚えておく
+            lease="$(git rev-parse FETCH_HEAD)"
+            branch_version="$(git show FETCH_HEAD:package.json | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).version")"
+            highest="$(printf '%s\n%s\n' "${next}" "${branch_version}" | sort -V | tail -n 1)"
+            if [ "${branch_version}" != "${next}" ] && [ "${highest}" = "${branch_version}" ]; then
+              echo "リリース用 PR のバージョン ${branch_version} を保つ"
+              next="${branch_version}"
+            fi
+          fi
+          echo "version=${next}" >> "${GITHUB_OUTPUT}"
+          echo "lease=${lease}" >> "${GITHUB_OUTPUT}"
+
+      - name: リリース用ブランチを main から作り直して push する
+        if: steps.plan.outputs.skip != 'true'
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+          LEASE: ${{ steps.plan.outputs.lease }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C "${RELEASE_BRANCH}"
+          npm version "${VERSION}" --no-git-tag-version
+          git add package.json package-lock.json
+          message="${RUNNER_TEMP}/commit-msg.txt"
+          printf '%s\n\n%s\n' \
+            "bump version to ${VERSION}" \
+            "リリース用 PR のために package.json と package-lock.json のバージョンを ${VERSION} に上げる。" \
+            > "${message}"
+          git commit -F "${message}"
+          if [ -n "${LEASE}" ]; then
+            # 読んだ後に release/next が動いていたら拒まれて失敗する。再実行すると、新しいバージョンを読み直す
+            git push --force-with-lease="refs/heads/${RELEASE_BRANCH}:${LEASE}" origin "${RELEASE_BRANCH}"
+          else
+            # 開いているリリース用 PR が無いときは、残っている古いブランチを上書きしてよい
+            git push --force origin "${RELEASE_BRANCH}"
+          fi
+
+      - name: リリース用 PR を作る・更新する
+        if: steps.plan.outputs.skip != 'true'
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: bash .github/scripts/release-pr.sh sync "${VERSION}" create
+
+  retitle:
+    # ブランチの削除（リリース用 PR のマージ後の自動削除など）では動かさない
+    if: github.ref_name == 'release/next' && !github.event.deleted
+    runs-on: ubuntu-latest
+    permissions:
+      # 本文に使う generate-notes の API に contents: write が要る
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: リリース用 PR のタイトルと本文をブランチのバージョンに合わせる
+        run: |
+          # 代入の形にして、PR の検索の失敗（ネットワークなど）でステップを止める
+          number="$(bash .github/scripts/release-pr.sh find)"
+          if [ -z "${number}" ]; then
+            echo "開いているリリース用 PR が無いので、何もしない"
+            exit 0
+          fi
+          version="$(node -p "require('./package.json').version")"
+
+          # main のバージョン以下なら、マージしても Release が作られないので、直さずに失敗させる
+          git fetch --depth=1 origin main
+          main_version="$(git show FETCH_HEAD:package.json | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).version")"
+          highest="$(printf '%s\n%s\n' "${version}" "${main_version}" | sort -V | tail -n 1)"
+          if [ "${version}" = "${main_version}" ] || [ "${highest}" != "${version}" ]; then
+            echo "${RELEASE_BRANCH} のバージョン ${version} が main のバージョン ${main_version} 以下です。main より大きいバージョンに上げて push し直してください" >&2
+            exit 1
+          fi
+
+          bash .github/scripts/release-pr.sh sync "${version}" edit-only
