@@ -12,7 +12,7 @@ design.md: `docs/import-issues/design.md`
 | 4. Main プロセス IPC ハンドラ・通知抑止・`WindowContext` への `repos` 同期と preload（`src/main/index.ts`, `src/preload/index.ts`） | 完了 | typecheck / lint / format / test / build 通過 |
 | 5. Renderer UI: ヘッダーボタンとインポートモーダル（`src/renderer/src/Root.tsx`, `src/renderer/src/App.tsx`, `src/renderer/src/ImportIssuesModal.tsx`, `src/renderer/src/styles.css`） | 完了 | typecheck / lint / format / build 通過（GUI の画面操作確認は本 CLI 環境に Electron ウィンドウの自動操作手段が無いため、コミット後の動作確認でユーザーへ依頼する） |
 | 6. 単体テストの追加（`src/shared/issueImport.test.ts`, `src/shared/taskOps.test.ts`, `src/main/db.test.ts`, `src/main/ghParse.test.ts`, `src/main/issueImporter.test.ts`, `src/main/reloadHandler.test.ts`） | 完了 | 全 34 ファイル・487 件通過 |
-| 7. 後続 issue 2 件（候補 Issue の個別選択エンハンス、CLI `task import` 追加）の起票（PR 作成前・ユーザー承認後） | 未着手 | |
+| 7. 後続 issue 2 件（候補 Issue の個別選択エンハンス、CLI `task import` 追加）の起票（PR 作成前・ユーザー承認後） | 完了 | #41・#42 を起票済み |
 
 ## 構成
 

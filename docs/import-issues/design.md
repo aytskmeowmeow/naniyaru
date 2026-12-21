@@ -116,8 +116,8 @@ GitHub Issue #10「[P2] 任意のタイミングでGithubIssueをインポート
 
 ### 後続タスクへの申し送り事項（[dev-step-pr] で承認を得て GitHub Issue を起票）
 
-- ① 候補 Issue を一覧表示しチェックボックスで取捨選択してからインポートできるエンハンス（D6）
-- ② CLI（`naniyaru task import`）による Issue インポート機能の追加（D9）
+- ① 候補 Issue を一覧表示しチェックボックスで取捨選択してからインポートできるエンハンス（D6、#41）
+- ② CLI（`naniyaru task import`）による Issue インポート機能の追加（D9、#42）
 
 ## 決定事項
 
