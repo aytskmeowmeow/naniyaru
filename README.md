@@ -100,7 +100,7 @@ open /Applications/naniyaru.app
   "labels": {
     "inProgress": "in progress"
   },
-  "pollIntervalSec": 60,
+  "pollIntervalSec": 900,
   "shortcut": "CommandOrControl+Shift+T",
   "autoUpdate": true
 }
@@ -108,7 +108,7 @@ open /Applications/naniyaru.app
 
 - `repos`: DB にプロジェクトが 1 件も無いときに 1 回だけ「default」プロジェクトとして取り込みます。以後は読まれず、リポジトリはアプリ内のプロジェクト設定で管理します。省略可。サンプルの `"owner/name"` のまま起動するとそのまま取り込まれるため、書き換えるか項目ごと削除してください
 - `labels.inProgress`: 作業中とみなす GitHub ラベル名（全プロジェクト共通）。ファイルが無いときの既定値は `"in progress"` ですが、`config.json` を置く場合は **必須（省略不可）** です
-- `pollIntervalSec`: ポーリング間隔の秒数（全プロジェクト共通、省略可、15 以上、既定 `60`）
+- `pollIntervalSec`: ポーリング間隔の秒数（全プロジェクト共通、省略可、15 以上、既定 `900`）
 - `shortcut`: 最後に開いたウィンドウを開閉するグローバルショートカット（全プロジェクト共通、省略可、既定 `"CommandOrControl+Shift+T"`）
 - `autoUpdate`（省略可、既定 `true`）: 新しいリリースを自動でダウンロードし、表示中のウィンドウが 0 枚のとき（最小化中は表示中に数える）に入れ替えて再起動します。`false` にすると、通知とメニューからの手動更新だけになります
 

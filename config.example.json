@@ -3,7 +3,7 @@
   "labels": {
     "inProgress": "in progress"
   },
-  "pollIntervalSec": 60,
+  "pollIntervalSec": 900,
   "shortcut": "CommandOrControl+Shift+T",
   "autoUpdate": true
 }

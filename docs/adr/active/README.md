@@ -15,7 +15,6 @@
 | [ADR-0010](0010-closed-pr-display.md) | 紐づけた PR が merged / closed になっても、タスクのカードに表示し続ける | docs/local-tasks「閉じた PR の表示」（Q6） |
 | [ADR-0013](0013-projects-managed-in-app.md) | プロジェクトはアプリ内の画面で作成・編集し、SQLite に保存する | docs/projects「プロジェクトの管理（アプリ内で管理）」、docs/cli D1 |
 | [ADR-0014](0014-config-repos-initial-import.md) | config.json の `repos` は DB にプロジェクトが無いときだけ取り込み、読み込みに失敗している間はプロジェクトの作成・変更・削除を拒否する | docs/projects「config.json の扱い（U1 / U2）」（U1・U2・U18-4・U29）、docs/projects「既存データの移行」、docs/adr-db-tests D5、docs/tasks-only-board D4 |
-| [ADR-0015](0015-config-global-settings-and-defaults.md) | config.json の他の項目は全プロジェクト共通で、ファイルが無ければ既定値で動き、不正ならエラーにする | docs/projects「config.json の扱い（U1 / U2）」（U1・U2・U22） |
 | [ADR-0016](0016-project-name-rules.md) | プロジェクト名は前後の空白を除いて 1〜50 文字で、重複を許さず、大文字小文字を区別する | docs/projects「プロジェクト名（U9）」（U9・U24） |
 | [ADR-0017](0017-repo-belongs-to-one-project.md) | 1 つのリポジトリは 1 つのプロジェクトにしか入れられない | docs/projects「リポジトリの所属（1 repo は 1 project）」 |
 | [ADR-0018](0018-repo-add-checks-gh-visibility.md) | リポジトリを追加するとき、gh で見えるかを 1 回確認し、見えなければ拒否する | docs/projects「リポジトリの追加・削除」 |
@@ -58,3 +57,4 @@
 | [ADR-0059](0059-cli-project-delete-yes-flag.md) | CLI のプロジェクト削除は誤操作防止のため --yes フラグを必須にし、タスク完了はフラグなしで実行する | docs/cli D8 |
 | [ADR-0060](0060-drag-card-to-change-stage.md) | ボードのカードを別の列にドラッグ&ドロップすると、そのタスクのステージを変える | docs/drag-stage D1・D3・D4・D5・D6・D7・D8・D9・D10・D11・D12、docs/drag-stage「スコープ」「ドラッグの開始」「ドロップ」「ドラッグ中の表示」 |
 | [ADR-0061](0061-task-dependencies-table.md) | タスク間の依存関係は同一プロジェクト内に限定し、task_dependencies と archived_task_dependencies で持つ | docs/task-deps D2・D3・D4・D5・D6・D7 |
+| [ADR-0062](0062-config-global-settings-and-defaults.md) | config.json の他の項目は全プロジェクト共通で、ファイルが無ければ既定値（ポーリング 900 秒）で動き、不正ならエラーにする | docs/projects「config.json の扱い（U1 / U2）」（U1・U2・U22）、docs/default-poll-interval D1・D2（design.md の決定事項） |
