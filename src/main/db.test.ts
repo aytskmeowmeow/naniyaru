@@ -210,7 +210,7 @@ describe('DB: 移行', () => {
       db.close();
     });
 
-    // ADR-0060
+    // ADR-0061
     it('版 1 の DB を開くと既存データを保持したまま版 2 へ移行する', () => {
       const v1 = createV1Database();
       v1.exec(`INSERT INTO projects (id, name, created_at) VALUES (1, 'alpha', '${T}')`);
@@ -294,7 +294,7 @@ describe('DB: 移行', () => {
       after.close();
     });
 
-    // ADR-0060
+    // ADR-0061
     it('版 2 の移行途中で失敗したら、版 1 のままロールバックされる', () => {
       // 版 1 の DB に、版 2 の最後に作られる archived_task_dependencies を先に置いて失敗させる
       const v1 = createV1Database();
@@ -539,7 +539,7 @@ describe('DB: スキーマ', () => {
     });
   });
 
-  // ADR-0060
+  // ADR-0061
   describe('タスク間の依存関係テーブル', () => {
     it('task_dependencies と archived_task_dependencies の列と必要なインデックスを持つ', () => {
       const db = openDatabase(dir);
@@ -1015,7 +1015,7 @@ describe('DB: プロジェクト', () => {
       db.close();
     });
 
-    // ADR-0060
+    // ADR-0061
     it('削除で完了済みタスク間の依存関係が archived_task_dependencies へ移り、他プロジェクトには影響しない', () => {
       const { db, projects, tasks, projectId } = openFixture(['me/api']);
       const other = projects.create('beta', []);

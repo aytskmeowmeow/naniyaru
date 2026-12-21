@@ -303,7 +303,7 @@ const EXPECTED_DEP_COLUMNS: TableColumnInfo[] = [
   { name: 'created_at', type: 'TEXT', notnull: 1 },
 ];
 
-// ADR-0060
+// ADR-0061
 describe('タスク間の依存関係テーブル（受け入れ）', () => {
   it('AC-1: 新規 DB（版 0）の移行で依存関係テーブルとインデックスが作られる', () => {
     const db = openDatabase(dir);

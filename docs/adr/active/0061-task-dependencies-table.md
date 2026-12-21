@@ -1,4 +1,4 @@
-# ADR-0060. タスク間の依存関係は同一プロジェクト内に限定し、task_dependencies と archived_task_dependencies で持つ
+# ADR-0061. タスク間の依存関係は同一プロジェクト内に限定し、task_dependencies と archived_task_dependencies で持つ
 
 - 状態: 有効
 - 決定日: 2026-12-20
