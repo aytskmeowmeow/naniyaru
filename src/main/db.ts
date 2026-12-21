@@ -150,7 +150,34 @@ function createV1(db: Db): void {
   )`);
 }
 
-const MIGRATIONS: ReadonlyArray<Migration> = [{ run: createV1 }];
+/** 版 2: タスク間の依存関係テーブルとアーカイブ側テーブルを追加する */
+function migrateV2(db: Db): void {
+  db.exec('CREATE UNIQUE INDEX tasks_project_id_id ON tasks (project_id, id)');
+  db.exec(`CREATE TABLE task_dependencies (
+    project_id INTEGER NOT NULL,
+    task_id INTEGER NOT NULL,
+    depends_on_task_id INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (task_id, depends_on_task_id),
+    CHECK (task_id != depends_on_task_id),
+    FOREIGN KEY (project_id, task_id) REFERENCES tasks(project_id, id) ON DELETE CASCADE,
+    FOREIGN KEY (project_id, depends_on_task_id) REFERENCES tasks(project_id, id) ON DELETE CASCADE
+  )`);
+  db.exec('CREATE INDEX task_dependencies_depends_on ON task_dependencies (depends_on_task_id)');
+  db.exec('CREATE UNIQUE INDEX archived_tasks_project_id_id ON archived_tasks (project_id, id)');
+  db.exec(`CREATE TABLE archived_task_dependencies (
+    project_id INTEGER NOT NULL,
+    task_id INTEGER NOT NULL,
+    depends_on_task_id INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (task_id, depends_on_task_id),
+    CHECK (task_id != depends_on_task_id),
+    FOREIGN KEY (project_id, task_id) REFERENCES archived_tasks(project_id, id) ON DELETE CASCADE,
+    FOREIGN KEY (project_id, depends_on_task_id) REFERENCES archived_tasks(project_id, id) ON DELETE CASCADE
+  )`);
+}
+
+const MIGRATIONS: ReadonlyArray<Migration> = [{ run: createV1 }, { run: migrateV2 }];
 
 /** 起動時の突き合わせ用。stages テーブルの中身を返す */
 export function readStageNames(db: Db): string[] {
@@ -794,7 +821,7 @@ export function openProjectStore(db: Db): ProjectStore {
   const selectCreatedAt = db.prepare<[number], { created_at: string }>(
     'SELECT created_at FROM projects WHERE id = ?',
   );
-  // tasks / task_github_links / task_urls に列を足すときは archived_* とこの 3 本にも足す（SELECT * にしない）
+  // tasks / task_github_links / task_urls / task_dependencies に列を足すときは archived_* とこの 4 本にも足す（SELECT * にしない）
   const archiveTasks = db.prepare<[string, number]>(
     `INSERT INTO archived_tasks (id, project_id, title, stage, last_computed_stage, memo,
        created_at, done_at, archived_at)
@@ -812,6 +839,12 @@ export function openProjectStore(db: Db): ProjectStore {
      SELECT u.id, u.task_id, u.url, u.label, u.created_at
      FROM task_urls u JOIN tasks t ON t.id = u.task_id
      WHERE t.project_id = ? AND t.done_at IS NOT NULL`,
+  );
+  const archiveDependencies = db.prepare<[number]>(
+    `INSERT INTO archived_task_dependencies (project_id, task_id, depends_on_task_id, created_at)
+     SELECT d.project_id, d.task_id, d.depends_on_task_id, d.created_at
+     FROM task_dependencies d
+     WHERE d.project_id = ?`,
   );
   const deleteDoneTasks = db.prepare<[number]>(
     'DELETE FROM tasks WHERE project_id = ? AND done_at IS NOT NULL',
@@ -898,7 +931,8 @@ export function openProjectStore(db: Db): ProjectStore {
     archiveTasks.run(now, id);
     archiveLinks.run(id);
     archiveUrls.run(id);
-    // リンクは ON DELETE CASCADE で一緒に消える
+    archiveDependencies.run(id);
+    // リンク・依存関係は ON DELETE CASCADE で一緒に消える
     deleteDoneTasks.run(id);
     deleteProjectRepos.run(id);
     deleteProject.run(id);
