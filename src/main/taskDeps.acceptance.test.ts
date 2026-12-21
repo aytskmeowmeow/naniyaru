@@ -303,6 +303,7 @@ const EXPECTED_DEP_COLUMNS: TableColumnInfo[] = [
   { name: 'created_at', type: 'TEXT', notnull: 1 },
 ];
 
+// ADR-0060
 describe('タスク間の依存関係テーブル（受け入れ）', () => {
   it('AC-1: 新規 DB（版 0）の移行で依存関係テーブルとインデックスが作られる', () => {
     const db = openDatabase(dir);
@@ -534,7 +535,7 @@ describe('タスク間の依存関係テーブル（受け入れ）', () => {
       expect(constraintCode(() => insertArchivedDependency(db, 2, 11, 21, T))).toBe(
         'SQLITE_CONSTRAINT_FOREIGNKEY',
       );
-      expect(constraintCode(() => insertArchivedDependency(db, 2, 11, 12, T))).toBe(
+      expect(constraintCode(() => insertArchivedDependency(db, 2, 11, 13, T))).toBe(
         'SQLITE_CONSTRAINT_FOREIGNKEY',
       );
 

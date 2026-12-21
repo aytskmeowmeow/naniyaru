@@ -83,7 +83,7 @@
   2. 同一ペア `(AP1, AT1, AT2)` の重複登録を試みる
   3. 自己参照 `(AP1, AT1, AT1)` の登録を試みる
   4. 存在しない `archived_tasks` ID を `task_id` に指定した登録と、`depends_on_task_id` に指定した登録のそれぞれを試みる
-  5. 別プロジェクト参照 `(AP1, AT1, AT4)`・`(AP2, AT1, AT4)`、および `project_id` 不一致 `(AP2, AT1, AT2)` の登録を試みる
+  5. 別プロジェクト参照 `(AP1, AT1, AT4)`・`(AP2, AT1, AT4)`、および `project_id` 不一致 `(AP2, AT1, AT3)`（未登録ペア）の登録を試みる
   6. `archived_tasks` から AT2 を削除する
 - Then 1 は保存され、2 は主キー制約違反（`SQLITE_CONSTRAINT_PRIMARYKEY`）、3 は CHECK 制約違反（`SQLITE_CONSTRAINT_CHECK`）、4・5 はいずれも外部キー制約違反（`SQLITE_CONSTRAINT_FOREIGNKEY`）で拒否され、6 では AT2 の削除によって `task_id = AT2` と `depends_on_task_id = AT2` の両行が `ON DELETE CASCADE` で `archived_task_dependencies` から削除される
 
