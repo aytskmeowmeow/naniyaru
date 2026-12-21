@@ -81,6 +81,88 @@ describe('ESLint: no-restricted-syntax (DOM クエリ型引数禁止)', () => {
   });
 });
 
+describe('ESLint: local/require-disable-description', () => {
+  it('理由なしの eslint-disable 系コメント（空理由・空白のみ・* のみ・区切りなし）をエラーにする', async () => {
+    const cases = [
+      '// eslint-disable-next-line @typescript-eslint/no-explicit-any\nexport const a = 1;\n',
+      '// eslint-disable-line no-console\n',
+      '/* eslint-disable no-console */\n/* eslint-enable no-console */\n',
+      '// eslint-disable-next-line @typescript-eslint/no-explicit-any --\nexport const b = 1;\n',
+      '// eslint-disable-next-line @typescript-eslint/no-explicit-any --   \nexport const c = 1;\n',
+      '/* eslint-disable no-console -- *** */\n/* eslint-enable no-console */\n',
+      '/* eslint-disable no-console --\n * \n */\n/* eslint-enable no-console */\n',
+      '// eslint-disable-next-line no-console --理由\nexport const d = 1;\n',
+      '// eslint-disable-next-line no-console --- 理由\nexport const e = 1;\n',
+      '// eslint-disable-next-line no-console --- 理由 -- 補足\nexport const f = 1;\n',
+      '// eslint-disable-next-line no-console -- ---\nexport const g = 1;\n',
+      '// eslint-disable-next-line no-console 理由だけ書いた\nexport const h = 1;\n',
+    ];
+
+    for (const code of cases) {
+      const messages = await lintTs(code);
+      const matched = messages.filter((m) => m.ruleId === 'local/require-disable-description');
+      expect(matched, `expected violation for:\n${code}`).toHaveLength(1);
+      expect(matched[0]?.message).toContain('-- <理由>');
+      expect(matched[0]?.message).toContain('ai-friendly-lint-rules');
+    }
+  });
+
+  it('ルール名なしの裸ディレクティブおよび自ルール指定もエラーにする（重複なし）', async () => {
+    const cases = [
+      '/* eslint-disable */\nexport const a = 1;\n',
+      'export const b = 1; // eslint-disable-line\n',
+      '// eslint-disable-next-line local/require-disable-description\nexport const c = 1;\n',
+      '/* eslint-disable local/require-disable-description */\nexport const d = 1;\n',
+      '/* eslint-disable local/require-disable-description -- 理由あり */\n// eslint-disable-next-line no-console\nexport const e = 1;\n',
+    ];
+
+    for (const code of cases) {
+      const messages = await lintTs(code);
+      const matched = messages.filter((m) => m.ruleId === 'local/require-disable-description');
+      expect(matched, `expected violation for:\n${code}`).toHaveLength(1);
+    }
+  });
+
+  it('.mjs ファイルでも同様に理由なしの disable コメントをエラーにする', async () => {
+    const messages = await lintTs(
+      '// eslint-disable-next-line no-console\nconsole.log(1);\n',
+      'scripts/__lint_sample__.mjs',
+    );
+    const matched = messages.filter((m) => m.ruleId === 'local/require-disable-description');
+    expect(matched).toHaveLength(1);
+  });
+
+  it('理由付きの disable コメント・eslint-enable・通常コメント・文字列リテラルは許可する', async () => {
+    const messages = await lintTs(
+      [
+        '// eslint-disable-next-line @typescript-eslint/explicit-function-return-type -- テスト用サンプル',
+        'export const f = () => 1;',
+        'export const g = 1; // eslint-disable-line no-console -- デバッグ出力用',
+        '/* eslint-disable no-console -- CLI の標準出力制御のため */',
+        '/* eslint-enable no-console */',
+        '/* eslint-disable no-console --',
+        ' * 複数行ブロックコメントの理由',
+        ' */',
+        '/* eslint-enable no-console */',
+        '// ここでは eslint-disable を使わない',
+        '// eslint-disable は原則使わない',
+        "export const text = '// eslint-disable-next-line no-console';",
+        'export const re = /eslint-disable-next-line no-console/;',
+      ].join('\n'),
+    );
+    const matched = messages.filter((m) => m.ruleId === 'local/require-disable-description');
+    expect(matched).toEqual([]);
+  });
+
+  it('processor に supportsAutofix: true を設定しているため他ルールの autofix が機能し続ける', async () => {
+    const fixer = new ESLint({ cwd: ROOT_DIR, fix: true });
+    const results = await fixer.lintText('export function f(): number { let x = 1; return x; }\n', {
+      filePath: path.join(ROOT_DIR, 'src/shared/__lint_sample__.ts'),
+    });
+    expect(results[0]?.output).toContain('const x = 1;');
+  });
+});
+
 const tempDirs = [];
 
 function createTempRepo() {
