@@ -15,5 +15,5 @@ export function Root(): JSX.Element | null {
   if (context === null) return null;
   if (context.kind === 'create') return <CreateProject errors={context.errors} />;
   // 付け替え後は別のプロジェクトなので、projectId が変われば作り直す
-  return <App key={context.projectId} projectName={context.name} />;
+  return <App key={context.projectId} projectName={context.name} projectRepos={context.repos} />;
 }

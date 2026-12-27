@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { parseIssueView, parsePrView } from './ghParse';
+import {
+  extractGraphqlError,
+  parseIssueView,
+  parseOpenIssuesPage,
+  parsePrView,
+  parseViewerLogin,
+} from './ghParse';
 
 describe('parseIssueView', () => {
   it('title / state / url を返す', () => {
@@ -78,5 +84,130 @@ describe('parsePrView', () => {
     expect(parsePrView({ ...base, state: 'DRAFT' }, 'me/app')).toBeNull();
     expect(parsePrView({ state: 'OPEN' }, 'me/app')).toBeNull();
     expect(parsePrView('x', 'me/app')).toBeNull();
+  });
+});
+
+describe('parseViewerLogin', () => {
+  it('viewer.login を trim して返す', () => {
+    expect(parseViewerLogin({ data: { viewer: { login: ' octocat ' } } })).toBe('octocat');
+  });
+
+  it('errors あり・空文字・不正な形は null', () => {
+    expect(
+      parseViewerLogin({ errors: [{ message: 'fail' }], data: { viewer: { login: 'a' } } }),
+    ).toBeNull();
+    expect(parseViewerLogin({ data: { viewer: { login: '  ' } } })).toBeNull();
+    expect(parseViewerLogin({ data: {} })).toBeNull();
+    expect(parseViewerLogin(null)).toBeNull();
+  });
+});
+
+describe('parseOpenIssuesPage', () => {
+  it('OPEN のみ抽出し、ページ情報と依存関係を返す', () => {
+    const json = {
+      data: {
+        repository: {
+          issues: {
+            pageInfo: { hasNextPage: true, endCursor: 'cursor-1' },
+            nodes: [
+              {
+                number: 1,
+                title: 'open issue',
+                body: 'body',
+                url: 'https://github.com/acme/app/issues/1',
+                state: 'OPEN',
+                labels: { nodes: [{ name: 'in-progress' }] },
+                assignees: { nodes: [{ login: 'alice' }] },
+                blockedBy: {
+                  nodes: [
+                    {
+                      number: 2,
+                      title: 'blocker',
+                      state: 'OPEN',
+                      repository: { nameWithOwner: 'acme/app' },
+                    },
+                  ],
+                },
+                blocking: { nodes: [] },
+              },
+              {
+                number: 2,
+                title: 'closed issue',
+                body: '',
+                url: 'https://github.com/acme/app/issues/2',
+                state: 'CLOSED',
+                labels: { nodes: [] },
+                assignees: { nodes: [] },
+              },
+            ],
+          },
+        },
+      },
+    };
+    const parsed = parseOpenIssuesPage(json, 'acme/app', 'github');
+    expect(parsed).toEqual({
+      hasNextPage: true,
+      endCursor: 'cursor-1',
+      issues: [
+        {
+          repo: 'acme/app',
+          number: 1,
+          title: 'open issue',
+          body: 'body',
+          url: 'https://github.com/acme/app/issues/1',
+          state: 'OPEN',
+          labels: ['in-progress'],
+          assignees: ['alice'],
+          blockedBy: [{ repo: 'acme/app', number: 2, title: 'blocker', state: 'OPEN' }],
+          blocking: [],
+          depSource: 'github',
+        },
+      ],
+    });
+  });
+
+  it('depSource=body のとき本文の Blocked by 行をパースする', () => {
+    const json = {
+      data: {
+        repository: {
+          issues: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [
+              {
+                number: 5,
+                title: 'blocked by body',
+                body: 'Blocked by #2',
+                url: 'https://github.com/acme/app/issues/5',
+                state: 'OPEN',
+                labels: { nodes: [] },
+                assignees: { nodes: [] },
+              },
+            ],
+          },
+        },
+      },
+    };
+    const parsed = parseOpenIssuesPage(json, 'acme/app', 'body');
+    expect(parsed?.issues[0]?.blockedBy).toEqual([
+      { repo: 'acme/app', number: 2, title: null, state: null },
+    ]);
+    expect(parsed?.issues[0]?.depSource).toBe('body');
+  });
+
+  it('errors あり・構造不正は null を返す', () => {
+    expect(parseOpenIssuesPage({ errors: [{ message: 'boom' }] }, 'acme/app', 'github')).toBeNull();
+    expect(parseOpenIssuesPage({ data: { repository: null } }, 'acme/app', 'github')).toBeNull();
+    expect(parseOpenIssuesPage(null, 'acme/app', 'github')).toBeNull();
+  });
+});
+
+describe('extractGraphqlError', () => {
+  it('errors 配列の先頭メッセージを返し、無ければ null を返す', () => {
+    expect(extractGraphqlError({ errors: [{ message: 'rate limit exceeded' }] })).toBe(
+      'rate limit exceeded',
+    );
+    expect(extractGraphqlError({ errors: [{}] })).toBe('GraphQL エラーが発生しました。');
+    expect(extractGraphqlError({ data: {} })).toBeNull();
+    expect(extractGraphqlError(null)).toBeNull();
   });
 });

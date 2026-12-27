@@ -511,3 +511,34 @@ button {
   align-items: flex-start;
   gap: 4px;
 }
+
+.import-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.import-option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.import-single-repo {
+  font-size: 12px;
+  word-break: break-all;
+}
+.import-summary {
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+.import-errors {
+  padding: 6px 8px;
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  border-radius: 4px;
+  font-size: 12px;
+}
+.link-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}

@@ -130,6 +130,14 @@ describe('readyKeysToSuppress', () => {
     expect(readyKeysToSuppress({ kind: 'setStage', id: 4, stage: 'ready' })).toEqual(['task:4']);
     expect(readyKeysToSuppress({ kind: 'setStage', id: 4, stage: 'inProgress' })).toEqual([]);
   });
+  it('インポート: 作成された全タスクの key', () => {
+    expect(readyKeysToSuppress({ kind: 'import', ids: [2, 5, 8] })).toEqual([
+      'task:2',
+      'task:5',
+      'task:8',
+    ]);
+    expect(readyKeysToSuppress({ kind: 'import', ids: [] })).toEqual([]);
+  });
 });
 
 // ADR-0045

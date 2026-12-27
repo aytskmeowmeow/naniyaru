@@ -1,9 +1,11 @@
-import { REPO_NAME_RE } from '../shared/parse';
+import { parseBlockedByLines, REPO_NAME_RE } from '../shared/parse';
 import type { GhErrorKind } from './gh';
 import { isPrReady } from '../shared/stage';
 import type {
   CiState,
   DepRef,
+  DepSource,
+  IssueData,
   IssueRef,
   IssueState,
   LinkedPrView,
@@ -197,6 +199,95 @@ export function parseDepsQuery(json: unknown): DepsResult | null {
     deps.set(number, { blockedBy: depNodes(n, 'blockedBy'), blocking: depNodes(n, 'blocking') });
   }
   return { deps, hasNextPage: rec(issues, 'pageInfo')['hasNextPage'] === true };
+}
+
+/** GraphQL 応答に errors 配列があれば先頭のメッセージを返す */
+export function extractGraphqlError(json: unknown): string | null {
+  if (!isRecord(json)) return null;
+  const errors = arr(json, 'errors');
+  if (errors.length === 0) return null;
+  const first = errors[0];
+  if (isRecord(first)) {
+    const message = str(first, 'message').trim();
+    if (message !== '') return message;
+  }
+  return 'GraphQL エラーが発生しました。';
+}
+
+/** gh api graphql の viewer { login } 応答からログイン名を返す */
+export function parseViewerLogin(json: unknown): string | null {
+  if (!isRecord(json)) return null;
+  if (arr(json, 'errors').length > 0) return null;
+  const login = str(rec(rec(json, 'data'), 'viewer'), 'login').trim();
+  return login === '' ? null : login;
+}
+
+export interface OpenIssuesPage {
+  issues: IssueData[];
+  hasNextPage: boolean;
+  endCursor: string | null;
+}
+
+/** GraphQL のページネーション付き open Issue クエリ応答を解釈する */
+export function parseOpenIssuesPage(
+  json: unknown,
+  repo: string,
+  depSource: DepSource,
+): OpenIssuesPage | null {
+  if (!isRecord(json)) return null;
+  if (arr(json, 'errors').length > 0) return null;
+  const data = rec(json, 'data');
+  const repository = data['repository'];
+  if (!isRecord(repository)) return null;
+  const issuesObj = repository['issues'];
+  if (!isRecord(issuesObj)) return null;
+  const nodes = issuesObj['nodes'];
+  if (!Array.isArray(nodes)) return null;
+
+  const pageInfo = rec(issuesObj, 'pageInfo');
+  const hasNextPage = pageInfo['hasNextPage'] === true;
+  const rawCursor = pageInfo['endCursor'];
+  const endCursor = typeof rawCursor === 'string' && rawCursor !== '' ? rawCursor : null;
+
+  const issues: IssueData[] = [];
+  for (const n of nodes) {
+    if (!isRecord(n)) continue;
+    const state = toState(str(n, 'state'));
+    if (state !== 'OPEN') continue;
+    const number = num(n, 'number');
+    if (number === null) continue;
+    const body = str(n, 'body');
+    const labels = arr(rec(n, 'labels'), 'nodes')
+      .filter(isRecord)
+      .map((l) => str(l, 'name'));
+    const assignees = arr(rec(n, 'assignees'), 'nodes')
+      .filter(isRecord)
+      .map((a) => str(a, 'login'));
+    const blockedBy: DepRef[] =
+      depSource === 'github'
+        ? depNodes(n, 'blockedBy')
+        : parseBlockedByLines(body, repo, number).map((r) => ({
+            ...r,
+            title: null,
+            state: null,
+          }));
+    const blocking: DepRef[] = depSource === 'github' ? depNodes(n, 'blocking') : [];
+    issues.push({
+      repo,
+      number,
+      title: str(n, 'title'),
+      body,
+      url: str(n, 'url'),
+      state: 'OPEN',
+      labels,
+      assignees,
+      blockedBy,
+      blocking,
+      depSource,
+    });
+  }
+
+  return { issues, hasNextPage, endCursor };
 }
 
 /** gh issue view --json number,title,state,url */

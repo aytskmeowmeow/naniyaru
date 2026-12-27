@@ -15,6 +15,7 @@ import {
 } from 'electron';
 import { spawn } from 'node:child_process';
 import { IPC } from '../shared/ipc';
+import { parseImportInput } from '../shared/issueImport';
 import { isAllowedExternalUrl, issueKey, parseRepoInput, REPO_NAME_RE } from '../shared/parse';
 import {
   dedupeRepos,
@@ -58,6 +59,7 @@ import type {
   BoardSnapshot,
   Card,
   ComputedIssue,
+  ImportIssuesResult,
   IssueKey,
   IssueRef,
   LinkResult,
@@ -85,6 +87,7 @@ import {
 } from './db';
 import { fetchAll, type FetchResult } from './fetcher';
 import { checkRepoExists } from './gh';
+import { importProjectIssues } from './issueImporter';
 import { UpdateController } from './autoUpdate';
 import { buildAppMenu, MENU_ID_PROJECT_SETTINGS, MENU_ID_REFRESH_FRONT } from './appMenu';
 import { applyReload } from './reloadHandler';
@@ -184,8 +187,13 @@ function globalErrors(): RepoError[] {
 
 function windowContextFor(ctx: SenderContext): WindowContext {
   if (ctx.kind === 'create') return { kind: 'create', errors: globalErrors() };
-  const name = projectStore?.get(ctx.projectId)?.name ?? '';
-  return { kind: 'board', projectId: ctx.projectId, name };
+  const project = projectStore?.get(ctx.projectId);
+  return {
+    kind: 'board',
+    projectId: ctx.projectId,
+    name: project?.name ?? '',
+    repos: project ? [...project.repos] : [],
+  };
 }
 
 /** 全体のエラーが変わったら、作成画面のウィンドウへ文脈を送り直す */
@@ -805,6 +813,39 @@ function registerTaskIpc(): void {
     requireTaskStore().complete(projectId, id);
     publishProject(projectId);
   });
+  ipcMain.handle(
+    IPC.tasksImportIssues,
+    async (event, rawInput: unknown): Promise<ImportIssuesResult> => {
+      const projectId = windows.requireBoardSender(event);
+      const project = requireProjectStore().get(projectId);
+      if (!project) return { ok: false, reason: 'プロジェクトが見つかりません' };
+      const parsed = parseImportInput(rawInput, project.repos);
+      if (!parsed.ok) return { ok: false, reason: parsed.reason };
+      const outcome = await importProjectIssues({
+        projectId,
+        projectRepos: project.repos,
+        mode: parsed.mode,
+        repos: parsed.repos,
+        inProgressLabel: config?.labels.inProgress ?? '',
+        taskStore: requireTaskStore(),
+        getCurrentProjectRepos: (): readonly string[] | null =>
+          requireProjectStore().get(projectId)?.repos ?? null,
+        onCreated: (ids: readonly number[]): void => {
+          const op: ReadyNoticeOp = { kind: 'import', ids: [...ids] };
+          suppressReadyNotice(projectId, op);
+          const linkSuppress = runtimes.get(projectId)?.linkSuppressKeys;
+          if (linkSuppress) {
+            for (const key of readyKeysToSuppress(op)) linkSuppress.add(key);
+          }
+        },
+      });
+      if (outcome.createdIds.length > 0) {
+        publishProject(projectId);
+        requestRefresh(projectId);
+      }
+      return outcome.result;
+    },
+  );
 }
 
 /** config.json の読み込みに失敗している間は、プロジェクトの作成・変更を拒否する理由。無ければ null */
@@ -917,6 +958,9 @@ async function addRepo(projectId: number, textInput: unknown): Promise<ProjectOp
   // gh の await の間に他から入った場合は、ProjectStore のトランザクション内の再確認で拒否される
   const result = requireProjectStore().addRepo(projectId, check.nameWithOwner);
   if (!result.ok) return result;
+  windows
+    .boardWindow(projectId)
+    ?.webContents.send(IPC.windowContext, windowContextFor({ kind: 'board', projectId }));
   publishProject(projectId);
   requestRefresh(projectId);
   return { ok: true };
@@ -996,6 +1040,9 @@ function registerProjectIpc(): void {
     if (blocked) return { ok: false, reason: blocked };
     const result = requireProjectStore().removeRepo(projectId, repo);
     if (!result.ok) return result;
+    windows
+      .boardWindow(projectId)
+      ?.webContents.send(IPC.windowContext, windowContextFor({ kind: 'board', projectId }));
     // 外したリポジトリのカードは、次の取得を待たずにボードから消す
     publishProject(projectId);
     requestRefresh(projectId);

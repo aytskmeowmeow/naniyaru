@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type JSX } from 'react';
+import { formatImportToast } from '../../shared/issueImport';
 import type { BlockerView, BoardSnapshot, Card, IssueKey, Stage } from '../../shared/types';
 import { STAGE_LABEL, STAGES } from '../../shared/types';
 import { CardView } from './CardView';
+import { ImportIssuesModal } from './ImportIssuesModal';
 import { ProjectSettings } from './ProjectSettings';
 import {
   dropStage,
@@ -18,7 +20,13 @@ import { TaskEditor, type TaskActions } from './TaskEditor';
 const EMPTY: BoardSnapshot = { cards: [], errors: [], fetchedAt: null, loading: true };
 const HIGHLIGHT_MS = 2000;
 
-export function App({ projectName }: { projectName: string }): JSX.Element {
+export function App({
+  projectName,
+  projectRepos,
+}: {
+  projectName: string;
+  projectRepos: string[];
+}): JSX.Element {
   const [board, setBoard] = useState<BoardSnapshot>(EMPTY);
   const [settingsOpen, setSettingsOpen] = useState(false);
   // 新しく開いたウィンドウで、最初のボードを受け取った後にジャンプするカード
@@ -27,6 +35,12 @@ export function App({ projectName }: { projectName: string }): JSX.Element {
   const [toast, setToast] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [newTitle, setNewTitle] = useState('');
+  const [importOpen, setImportOpen] = useState(false);
+  const importOpenRef = useRef(false);
+  const [importing, setImporting] = useState(false);
+  const importingRef = useRef(false);
+  const importButtonRef = useRef<HTMLButtonElement>(null);
+  const restoreImportFocusRef = useRef(false);
   const cardEls = useRef(new Map<IssueKey, HTMLElement>());
 
   // 編集ビューで開いているタスクの id（editingIdRef はボードの更新の受信側から読む用の写し）
@@ -94,11 +108,40 @@ export function App({ projectName }: { projectName: string }): JSX.Element {
     return window.naniyaru.onBoardUpdated(applyBoard);
   }, [applyBoard]);
 
+  const openImportModal = useCallback((): void => {
+    if (projectRepos.length === 0) return;
+    if (editingIdRef.current !== null) {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      closeEditor();
+    }
+    importOpenRef.current = true;
+    setImportOpen(true);
+  }, [closeEditor, projectRepos.length]);
+
+  const closeImportModal = useCallback((restoreFocus: boolean): void => {
+    if (importingRef.current) return;
+    restoreImportFocusRef.current = restoreFocus;
+    importOpenRef.current = false;
+    setImportOpen(false);
+  }, []);
+
+  useEffect(() => {
+    if (!restoreImportFocusRef.current || importOpen) return;
+    restoreImportFocusRef.current = false;
+    importButtonRef.current?.focus();
+  }, [importOpen]);
+
   /**
    * プロジェクト設定のパネルを開く（開く経路はすべてここを通す）。編集ビューを開いていたら、
    * 「閉じる」ボタンと同じく先に閉じる。入力欄のフォーカスを外して、タイトル・メモを保存させる（D19）
    */
   const openSettings = useCallback((): void => {
+    if (importingRef.current) return;
+    if (importOpenRef.current) {
+      restoreImportFocusRef.current = false;
+      importOpenRef.current = false;
+      setImportOpen(false);
+    }
     if (editingIdRef.current !== null) {
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       closeEditor();
@@ -249,6 +292,7 @@ export function App({ projectName }: { projectName: string }): JSX.Element {
 
   const editingCard =
     editingId === null ? null : (board.cards.find((c) => c.task.id === editingId) ?? null);
+  const modalOpen = editingCard !== null || importOpen;
 
   const createTask = (): void => {
     const title = newTitle.trim();
@@ -262,7 +306,7 @@ export function App({ projectName }: { projectName: string }): JSX.Element {
 
   return (
     <div className="app">
-      <header className="topbar" inert={editingCard !== null}>
+      <header className="topbar" inert={modalOpen}>
         <h1>{projectName}</h1>
         <span className="muted">最終更新 {fetchedAt}</span>
         {creating ? (
@@ -292,6 +336,20 @@ export function App({ projectName }: { projectName: string }): JSX.Element {
           </button>
         )}
         <button
+          ref={importButtonRef}
+          type="button"
+          className="refresh"
+          disabled={projectRepos.length === 0}
+          title={
+            projectRepos.length === 0
+              ? 'プロジェクトにリポジトリを追加するとインポートできます'
+              : undefined
+          }
+          onClick={openImportModal}
+        >
+          Issue をインポート
+        </button>
+        <button
           type="button"
           className="refresh"
           disabled={board.loading}
@@ -309,13 +367,13 @@ export function App({ projectName }: { projectName: string }): JSX.Element {
       </header>
 
       {settingsOpen && (
-        <div inert={editingCard !== null}>
+        <div inert={modalOpen}>
           <ProjectSettings onClose={() => setSettingsOpen(false)} />
         </div>
       )}
 
       {board.errors.length > 0 && (
-        <div className="errors" role="alert" inert={editingCard !== null}>
+        <div className="errors" role="alert" inert={modalOpen}>
           {board.errors.map((e, i) => (
             <div key={i} className="error">
               {e.repo && <strong>{e.repo}: </strong>}
@@ -325,7 +383,7 @@ export function App({ projectName }: { projectName: string }): JSX.Element {
         </div>
       )}
 
-      <main className="board" inert={editingCard !== null}>
+      <main className="board" inert={modalOpen}>
         {STAGES.map((stage) => {
           const cards = board.cards.filter((c) => c.stage === stage);
           return (
@@ -373,6 +431,26 @@ export function App({ projectName }: { projectName: string }): JSX.Element {
           actions={actions}
           onClose={closeEditorRestoringFocus}
           onToast={setToast}
+        />
+      )}
+
+      {importOpen && (
+        <ImportIssuesModal
+          repos={projectRepos}
+          importing={importing}
+          onStart={() => {
+            importingRef.current = true;
+            setImporting(true);
+          }}
+          onFinish={() => {
+            importingRef.current = false;
+            setImporting(false);
+          }}
+          onSuccess={(createdCount, skippedCount) => {
+            closeImportModal(true);
+            setToast(formatImportToast(createdCount, skippedCount));
+          }}
+          onClose={() => closeImportModal(true)}
         />
       )}
 

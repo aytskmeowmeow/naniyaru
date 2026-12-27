@@ -187,6 +187,18 @@ export function readStageNames(db: Db): string[] {
     .map((r) => r.name);
 }
 
+export interface ImportTaskItem {
+  title: string;
+  issue: IssueRef;
+  stage: Stage;
+  lastComputedStage: Stage | null;
+}
+
+export interface ImportTasksResult {
+  createdIds: number[];
+  skippedCount: number;
+}
+
 /**
  * タスクの読み書き。すべてのメソッドは projectId のプロジェクトのタスクだけを対象にする
  * （別プロジェクトのタスク id を渡されても見つからない扱いになる）
@@ -227,6 +239,8 @@ export interface TaskStore {
     stage: Stage,
     lastComputedStage: Stage | null,
   ): void;
+  /** 1 トランザクションで Issue を一括インポートしてタスクを作成する（未完了重複はスキップ） */
+  importIssues(projectId: number, items: readonly ImportTaskItem[]): ImportTasksResult;
 }
 
 interface TaskRow {
@@ -309,6 +323,9 @@ export function openTaskStore(db: Db): TaskStore {
   );
   const insert = db.prepare<[number, string, string, string, string]>(
     'INSERT INTO tasks (project_id, title, stage, memo, created_at) VALUES (?, ?, ?, ?, ?)',
+  );
+  const insertImported = db.prepare<[number, string, string, string | null, string, string]>(
+    'INSERT INTO tasks (project_id, title, stage, last_computed_stage, memo, created_at) VALUES (?, ?, ?, ?, ?, ?)',
   );
   const updateTitle = db.prepare<[string, number, number]>(
     'UPDATE tasks SET title = ? WHERE id = ? AND project_id = ? AND done_at IS NULL',
@@ -431,6 +448,39 @@ export function openTaskStore(db: Db): TaskStore {
     },
   );
 
+  // 未完了重複チェック・タスク作成・Issue 紐づけを 1 トランザクションで行う
+  const importIssuesTx = db.transaction(
+    (projectId: number, items: readonly ImportTaskItem[]): ImportTasksResult => {
+      const seen = new Set<string>();
+      const createdIds: number[] = [];
+      let skippedCount = 0;
+      const now = new Date().toISOString();
+      for (const item of items) {
+        const key = `${item.issue.repo.toLowerCase()}#${item.issue.number}`;
+        if (
+          seen.has(key) ||
+          (countOpenLinked.get('issue', item.issue.repo, item.issue.number)?.n ?? 0) > 0
+        ) {
+          skippedCount += 1;
+          continue;
+        }
+        seen.add(key);
+        const res = insertImported.run(
+          projectId,
+          item.title,
+          item.stage,
+          item.lastComputedStage,
+          '',
+          now,
+        );
+        const taskId = Number(res.lastInsertRowid);
+        insertLink.run(taskId, 'issue', item.issue.repo, item.issue.number);
+        createdIds.push(taskId);
+      }
+      return { createdIds, skippedCount };
+    },
+  );
+
   return {
     list(projectId: number): TaskRecord[] {
       const urlsByTask = groupUrlsByTask(selectOpenUrls.all(projectId));
@@ -488,6 +538,9 @@ export function openTaskStore(db: Db): TaskStore {
       lastComputedStage: Stage | null,
     ): void {
       updateReconcile.run(stage, lastComputedStage, id, projectId);
+    },
+    importIssues(projectId: number, items: readonly ImportTaskItem[]): ImportTasksResult {
+      return importIssuesTx(projectId, items);
     },
   };
 }
