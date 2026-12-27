@@ -9,6 +9,8 @@ files:
 extraResources:
   - from: resources/cli
     to: cli
+  - from: resources/skills
+    to: skills
 # ネイティブモジュール（.node）は asar の外に出す
 asarUnpack:
   - '**/*.node'
