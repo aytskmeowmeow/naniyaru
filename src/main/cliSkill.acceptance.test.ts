@@ -12,13 +12,9 @@ const BUILDER_CONFIG_PATH = path.join(ROOT_DIR, 'electron-builder.yml');
 const README_PATH = path.join(ROOT_DIR, 'README.md');
 const DEV_SKILLS_DIR = path.join(ROOT_DIR, '.claude/skills');
 const CLI_ARGS_PATH = path.join(ROOT_DIR, 'src/cli/args.ts');
+const CLI_RUN_PATH = path.join(ROOT_DIR, 'src/cli/run.ts');
 
 const JAPANESE_CHAR_RE = /[ぁ-んァ-ヶ一-龠]/;
-const ALLOWED_ENV_VARS = new Set<string>([
-  'NANIYARU_DATA_DIR',
-  'NANIYARU_FORMAT',
-  'NANIYARU_PROJECT',
-]);
 
 interface ParsedFrontmatter {
   name: string;
@@ -226,39 +222,178 @@ function replacePlaceholders(tokens: readonly string[]): string[] {
   });
 }
 
-function extractCliAllowlist(): {
-  commands: Set<string>;
-  subcommands: Set<string>;
-  options: Set<string>;
-} {
-  const src = fs.readFileSync(CLI_ARGS_PATH, 'utf8');
-  const options = new Set<string>();
-  const optRe = /'(--[a-z][a-z-]*|-h|-v)'/g;
-  let m: RegExpExecArray | null;
-  while ((m = optRe.exec(src)) !== null) {
-    const opt = m[1];
-    if (opt !== undefined) options.add(opt);
-  }
-
-  const commands = new Set<string>(['project', 'task', 'reload', 'status']);
-  const subcommands = new Set<string>();
-  const caseRe = /case '([a-z][a-z-]*)':/g;
-  while ((m = caseRe.exec(src)) !== null) {
-    const sub = m[1];
-    if (sub !== undefined) subcommands.add(sub);
-  }
-
-  return { commands, subcommands, options };
+interface CliSpec {
+  globalOptions: Set<string>;
+  valueOptions: Set<string>;
+  allOptions: Set<string>;
+  topLevelOptions: Map<string, Set<string>>;
+  subcommandOptions: Map<string, Map<string, Set<string>>>;
 }
 
-function listFilesRecursively(dir: string): string[] {
+function extractOptionStrings(text: string): Set<string> {
+  const result = new Set<string>();
+  const optRe = /'(--[a-z][a-z-]*|-h|-v)'/g;
+  let m: RegExpExecArray | null;
+  while ((m = optRe.exec(text)) !== null) {
+    const opt = m[1];
+    if (opt !== undefined) result.add(opt);
+  }
+  return result;
+}
+
+function extractUnquotedOptionStrings(text: string): Set<string> {
+  const result = new Set<string>();
+  const optRe = /(?:^|[\s,])(--[a-z][a-z-]*|-h|-v)(?=[\s,]|$)/gm;
+  let m: RegExpExecArray | null;
+  while ((m = optRe.exec(text)) !== null) {
+    const opt = m[1];
+    if (opt !== undefined) result.add(opt);
+  }
+  return result;
+}
+
+function extractSubcommandMap(fnBody: string): Map<string, Set<string>> {
+  const map = new Map<string, Set<string>>();
+  const caseRe = /case '([a-z][a-z-]*)':/g;
+  const matches: Array<{ name: string; index: number }> = [];
+  let m: RegExpExecArray | null;
+  while ((m = caseRe.exec(fnBody)) !== null) {
+    const name = m[1];
+    if (name !== undefined) {
+      matches.push({ name, index: m.index });
+    }
+  }
+
+  for (let i = 0; i < matches.length; i += 1) {
+    const entry = matches[i];
+    if (entry === undefined) continue;
+    const nextEntry = matches[i + 1];
+    const sliceEnd = nextEntry !== undefined ? nextEntry.index : fnBody.length;
+    const caseBody = fnBody.slice(entry.index, sliceEnd);
+    const allowedMatch = /validateAllowedOptions\(\s*options,\s*new Set\(\[([\s\S]*?)\]\)/.exec(
+      caseBody,
+    );
+    const opts = allowedMatch !== null ? extractOptionStrings(allowedMatch[1] ?? '') : new Set<string>();
+    map.set(entry.name, opts);
+  }
+
+  return map;
+}
+
+function sliceBetween(text: string, startMarker: string, endMarker: string): string {
+  const start = text.indexOf(startMarker);
+  if (start === -1) return '';
+  const end = text.indexOf(endMarker, start + startMarker.length);
+  return end === -1 ? text.slice(start) : text.slice(start, end);
+}
+
+function extractCliSpec(): CliSpec {
+  const src = fs.readFileSync(CLI_ARGS_PATH, 'utf8');
+  const globalHelpSection = sliceBetween(src, 'Global Options:', 'Examples:');
+  const globalOptions = extractUnquotedOptionStrings(globalHelpSection);
+  const valueOptionsBlock = sliceBetween(src, 'const VALUE_OPTIONS = new Set([', ']);');
+  const valueOptions = extractOptionStrings(valueOptionsBlock);
+  const allOptions = extractOptionStrings(src);
+
+  const topLevelOptions = new Map<string, Set<string>>();
+  topLevelOptions.set('status', new Set<string>());
+  const reloadBlock = sliceBetween(src, "if (group === 'reload')", "if (group === 'project')");
+  const reloadAllowed = /validateAllowedOptions\(\s*scanned\.options,\s*new Set\(\[([\s\S]*?)\]\)/.exec(
+    reloadBlock,
+  );
+  topLevelOptions.set(
+    'reload',
+    reloadAllowed !== null ? extractOptionStrings(reloadAllowed[1] ?? '') : new Set<string>(),
+  );
+
+  const projectBody = sliceBetween(
+    src,
+    'function parseProjectCommand(',
+    'function parseTaskCommand(',
+  );
+  const taskBody = sliceBetween(src, 'function parseTaskCommand(', 'function parseTaskUrlCommand(');
+  const taskUrlBody = sliceBetween(src, 'function parseTaskUrlCommand(', 'export function needsStdin(');
+
+  const subcommandOptions = new Map<string, Map<string, Set<string>>>();
+  subcommandOptions.set('project', extractSubcommandMap(projectBody));
+  subcommandOptions.set('task', extractSubcommandMap(taskBody));
+  subcommandOptions.set('task url', extractSubcommandMap(taskUrlBody));
+
+  return { globalOptions, valueOptions, allOptions, topLevelOptions, subcommandOptions };
+}
+
+function extractCliEnvVars(): Set<string> {
+  const envVars = new Set<string>();
+  for (const filePath of [CLI_ARGS_PATH, CLI_RUN_PATH]) {
+    const src = fs.readFileSync(filePath, 'utf8');
+    const matches = src.match(/\bNANIYARU_[A-Z0-9_]+\b/g) ?? [];
+    for (const name of matches) {
+      envVars.add(name);
+    }
+  }
+  return envVars;
+}
+
+function hasPathEntry(targetPath: string): boolean {
+  try {
+    fs.lstatSync(targetPath);
+    return true;
+  } catch (err: unknown) {
+    if (err instanceof Error && 'code' in err && err.code === 'ENOENT') {
+      return false;
+    }
+    throw err;
+  }
+}
+
+function splitOptionToken(token: string): { name: string; inlineValue?: string } {
+  const eqIndex = token.indexOf('=');
+  if (eqIndex === -1) return { name: token };
+  return { name: token.slice(0, eqIndex), inlineValue: token.slice(eqIndex + 1) };
+}
+
+function validateOptionTokens(
+  code: string,
+  tokens: readonly string[],
+  startIndex: number,
+  allowedOptions: ReadonlySet<string>,
+  valueOptions: ReadonlySet<string>,
+): void {
+  for (let i = startIndex; i < tokens.length; i += 1) {
+    const tok = tokens[i] ?? '';
+    if (!tok.startsWith('-')) continue;
+    const { name, inlineValue } = splitOptionToken(tok);
+    expect(allowedOptions.has(name), `不正なオプション (${code}): ${name}`).toBe(true);
+    if (inlineValue !== undefined) {
+      expect(valueOptions.has(name), `値を取らないオプションに = が付いています (${code}): ${tok}`).toBe(
+        true,
+      );
+    }
+    if (name === '--format') {
+      const value = inlineValue ?? tokens[i + 1];
+      if (value !== undefined) {
+        const isPlaceholder = value.startsWith('<') && value.endsWith('>');
+        expect(
+          isPlaceholder || value === 'json' || value === 'text',
+          `不正な --format 値 (${code}): ${value}`,
+        ).toBe(true);
+      }
+    }
+  }
+}
+
+function listEntriesRecursively(dir: string, visitedRealDirs: Set<string> = new Set()): string[] {
   if (!fs.existsSync(dir)) return [];
+  const realDir = fs.realpathSync(dir);
+  if (visitedRealDirs.has(realDir)) return [];
+  visitedRealDirs.add(realDir);
+
   const results: string[] = [];
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const fullPath = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      results.push(...listFilesRecursively(fullPath));
-    } else if (entry.isFile()) {
+      results.push(...listEntriesRecursively(fullPath, visitedRealDirs));
+    } else if (entry.isFile() || entry.isSymbolicLink()) {
       results.push(fullPath);
     }
   }
@@ -294,6 +429,7 @@ function extractSkillSubsection(cliSection: string): string {
   return '';
 }
 
+// ADR-0063
 describe('AC-1: スキルファイルの配置と frontmatter・本文言語', (): void => {
   it('resources/skills/naniyaru/SKILL.md が存在し、frontmatter と日本語本文を持つ', (): void => {
     expect(fs.existsSync(SKILL_PATH)).toBe(true);
@@ -308,6 +444,7 @@ describe('AC-1: スキルファイルの配置と frontmatter・本文言語', (
   });
 });
 
+// ADR-0063
 describe('AC-2: electron-builder.yml の extraResources 設定', (): void => {
   it('resources/skills → skills が追加され、既存の resources/cli → cli も維持されている', (): void => {
     const yamlText = fs.readFileSync(BUILDER_CONFIG_PATH, 'utf8');
@@ -317,6 +454,7 @@ describe('AC-2: electron-builder.yml の extraResources 設定', (): void => {
   });
 });
 
+// ADR-0063
 describe('AC-3: SKILL.md 本文の必須要素・頻出コマンド例・ヘルプ委譲', (): void => {
   it('(a)〜(e) の必須キーワード・頻出コマンド例・--help 委譲をすべて含む', (): void => {
     const parsed = parseFrontmatter(readSkillFile());
@@ -347,6 +485,7 @@ describe('AC-3: SKILL.md 本文の必須要素・頻出コマンド例・ヘル�
       expect(body, `(b) ドメイン制約キーワード: ${term}`).toContain(term);
     }
     expect(body).toMatch(/0[〜～-]1/);
+    expect(body).toMatch(/(同じ|同一|属する)プロジェクト/);
     expect(body).toMatch(/1\s*件まで/);
     expect(body).toMatch(/5\s*件/);
 
@@ -390,6 +529,7 @@ describe('AC-3: SKILL.md 本文の必須要素・頻出コマンド例・ヘル�
   });
 });
 
+// ADR-0063
 describe('AC-4: SKILL.md 内のコマンド・オプション・ステージ値・環境変数名の現行 CLI 整合', (): void => {
   it('コードブロックとインラインの naniyaru コマンドがすべて parseCliArgs で解釈できる', (): void => {
     const content = readSkillFile();
@@ -427,37 +567,57 @@ describe('AC-4: SKILL.md 内のコマンド・オプション・ステージ値�
 
   it('省略形インライン記述・ステージ値・NANIYARU_* 環境変数名が現行 CLI と一致する', (): void => {
     const content = readSkillFile();
-    const allowlist = extractCliAllowlist();
+    const spec = extractCliSpec();
+    expect(spec.globalOptions.has('--data-dir')).toBe(true);
+    expect(spec.globalOptions.has('--format')).toBe(true);
+    expect(spec.globalOptions.has('--no-notify')).toBe(true);
+    const cliEnvVars = extractCliEnvVars();
     const inlineCodes = extractInlineCodes(content);
 
     for (const code of inlineCodes) {
       if (code.startsWith('naniyaru ')) continue;
 
-      if (/^--[a-z][a-z-]*$/.test(code)) {
-        expect(allowlist.options.has(code), `未知のオプション: ${code}`).toBe(true);
+      if (/^--[a-z][a-z-]*(\s|=|$)/.test(code)) {
+        const tokens = tokenizeCommand(code);
+        validateOptionTokens(code, tokens, 0, spec.allOptions, spec.valueOptions);
         continue;
       }
 
       if (/^(project|task|reload|status)(\s|$)/.test(code)) {
         const tokens = tokenizeCommand(code);
         const cmd = tokens[0] ?? '';
-        expect(allowlist.commands.has(cmd), `未知のコマンド: ${cmd}`).toBe(true);
-        for (let i = 1; i < tokens.length; i += 1) {
-          const tok = tokens[i] ?? '';
-          if (tok.startsWith('<') && tok.endsWith('>')) continue;
-          if (tok.startsWith('--')) {
-            expect(allowlist.options.has(tok), `未知のオプション (${code}): ${tok}`).toBe(true);
-            continue;
+        let allowedOptions: Set<string>;
+        let optionStartIndex = 1;
+
+        if (cmd === 'status' || cmd === 'reload') {
+          const topOpts = spec.topLevelOptions.get(cmd);
+          expect(topOpts, `未知のコマンド: ${cmd}`).toBeDefined();
+          allowedOptions = topOpts ?? new Set<string>();
+        } else {
+          const sub = tokens[1] ?? '';
+          if (cmd === 'task' && sub === 'url') {
+            const urlSub = tokens[2];
+            const urlMap = spec.subcommandOptions.get('task url');
+            if (urlSub === undefined || urlSub.startsWith('-')) {
+              allowedOptions = new Set<string>();
+              optionStartIndex = 2;
+            } else {
+              const urlOpts = urlMap?.get(urlSub);
+              expect(urlOpts, `未知の task url サブコマンド (${code}): ${urlSub}`).toBeDefined();
+              allowedOptions = urlOpts ?? new Set<string>();
+              optionStartIndex = 3;
+            }
+          } else {
+            const subMap = spec.subcommandOptions.get(cmd);
+            const subOpts = subMap?.get(sub);
+            expect(subOpts, `未知のサブコマンド (${code}): ${cmd} ${sub}`).toBeDefined();
+            allowedOptions = subOpts ?? new Set<string>();
+            optionStartIndex = 2;
           }
-          if (tok.startsWith('-')) {
-            expect(allowlist.options.has(tok), `未知のオプション (${code}): ${tok}`).toBe(true);
-            continue;
-          }
-          expect(
-            allowlist.subcommands.has(tok) || isStage(tok),
-            `未知のサブコマンド/値 (${code}): ${tok}`,
-          ).toBe(true);
         }
+
+        const combinedOptions = new Set<string>([...allowedOptions, ...spec.globalOptions]);
+        validateOptionTokens(code, tokens, optionStartIndex, combinedOptions, spec.valueOptions);
       }
     }
 
@@ -469,27 +629,58 @@ describe('AC-4: SKILL.md 内のコマンド・オプション・ステージ値�
     const envMatches = content.match(/\bNANIYARU_[A-Z0-9_]+\b/g) ?? [];
     expect(envMatches).toContain('NANIYARU_PROJECT');
     for (const envName of envMatches) {
-      expect(ALLOWED_ENV_VARS.has(envName), `未定義の環境変数: ${envName}`).toBe(true);
+      expect(cliEnvVars.has(envName), `現行 CLI が参照しない環境変数: ${envName}`).toBe(true);
     }
   });
 });
 
+// ADR-0063
 describe('AC-5: SKILL.md の行数・ハードコード制限と配置分離', (): void => {
   it('総行数が 150 行以内、メモ文字数上限のハードコードなし、.claude/skills/ から分離されている', (): void => {
     const content = readSkillFile();
+    const skillRealPath = fs.realpathSync(SKILL_PATH);
+    const skillDirRealPath = path.dirname(skillRealPath);
     const lines = content.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n');
     expect(lines.length).toBeLessThanOrEqual(150);
 
     expect(content).not.toMatch(/20000|20,000|20_000|2\s*万/);
-    expect(fs.existsSync(path.join(DEV_SKILLS_DIR, 'naniyaru'))).toBe(false);
+    expect(hasPathEntry(path.join(DEV_SKILLS_DIR, 'naniyaru'))).toBe(false);
 
-    for (const devFile of listFilesRecursively(DEV_SKILLS_DIR)) {
-      const devContent = fs.readFileSync(devFile, 'utf8');
-      expect(devContent, `同一内容のファイルが存在: ${devFile}`).not.toBe(content);
+    const visitedDirs = new Set<string>();
+    const queue = listEntriesRecursively(DEV_SKILLS_DIR, visitedDirs);
+    while (queue.length > 0) {
+      const devEntry = queue.pop();
+      if (devEntry === undefined) continue;
+      let devRealPath: string;
+      try {
+        devRealPath = fs.realpathSync(devEntry);
+      } catch (err: unknown) {
+        if (err instanceof Error && 'code' in err && (err.code === 'ENOENT' || err.code === 'ELOOP')) {
+          // 壊れた・循環した symlink は SKILL.md と同一実体ではない
+          continue;
+        }
+        throw err;
+      }
+      expect(devRealPath, `SKILL.md を指すエントリが存在: ${devEntry}`).not.toBe(skillRealPath);
+      const devStat = fs.statSync(devRealPath);
+      if (devStat.isDirectory()) {
+        const dirPrefix = devRealPath.endsWith(path.sep) ? devRealPath : devRealPath + path.sep;
+        expect(
+          devRealPath === skillDirRealPath || skillRealPath.startsWith(dirPrefix),
+          `SKILL.md の親ディレクトリを指す symlink が存在: ${devEntry}`,
+        ).toBe(false);
+        if (!visitedDirs.has(devRealPath)) {
+          queue.push(...listEntriesRecursively(devRealPath, visitedDirs));
+        }
+      } else if (devStat.isFile()) {
+        const devContent = fs.readFileSync(devRealPath, 'utf8');
+        expect(devContent, `同一内容のファイルが存在: ${devEntry}`).not.toBe(content);
+      }
     }
   });
 });
 
+// ADR-0063
 describe('AC-6: README.md のスキルセットアップ手順と自動アップデート追従', (): void => {
   it('CLI セクション内のスキル向け案内に symlink 手順と自動アップデート追従の説明がある', (): void => {
     const readme = fs.readFileSync(README_PATH, 'utf8');
