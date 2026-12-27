@@ -1,8 +1,16 @@
 name: Release
 
 on:
+  # 手でタグを push したとき（復旧用）
   push:
     tags: ['v*.*.*']
+  # release-pr.yml から呼ぶとき（GITHUB_TOKEN で push したタグではこのワークフローが起動しないため）
+  workflow_call:
+    inputs:
+      tag:
+        description: 'リリースするタグ（例: v0.1.6）'
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -11,40 +19,78 @@ jobs:
   release:
     # Apple Silicon (arm64) ランナー
     runs-on: macos-latest
+    # 同じタグのリリースは順に 1 つずつ動かす（手のタグの push と自動の流れが重なったとき）
+    concurrency:
+      group: release-${{ inputs.tag || github.ref_name }}
+      cancel-in-progress: false
+    env:
+      # workflow_call では GITHUB_REF_NAME が main になるので、タグ名はここから使う
+      TAG: ${{ inputs.tag || github.ref_name }}
     steps:
+      - name: Release が既にあるか確認
+        id: existing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          err="${RUNNER_TEMP}/release-view.err"
+          if is_draft="$(gh release view "${TAG}" --json isDraft --jq .isDraft 2>"${err}")"; then
+            if [ "${is_draft}" = "true" ]; then
+              echo "${TAG} の下書きの Release が残っています。下書きを消してからやり直してください" >&2
+              exit 1
+            fi
+            echo "${TAG} の Release は既にあるので、何もせずに終わります"
+            echo "skip=true" >> "${GITHUB_OUTPUT}"
+          elif grep -q "release not found" "${err}"; then
+            echo "skip=false" >> "${GITHUB_OUTPUT}"
+          else
+            cat "${err}" >&2
+            exit 1
+          fi
+
       - uses: actions/checkout@v7
+        if: steps.existing.outputs.skip == 'false'
+        with:
+          ref: ${{ env.TAG }}
 
       - uses: actions/setup-node@v7
+        if: steps.existing.outputs.skip == 'false'
         with:
           node-version: 22
           cache: npm
 
       - name: タグと package.json のバージョンが一致するか確認
+        if: steps.existing.outputs.skip == 'false'
         run: |
           version="$(node -p "require('./package.json').version")"
-          if [ "v${version}" != "${GITHUB_REF_NAME}" ]; then
-            echo "タグ ${GITHUB_REF_NAME} と package.json の v${version} が一致しません" >&2
+          if [ "v${version}" != "${TAG}" ]; then
+            echo "タグ ${TAG} と package.json の v${version} が一致しません" >&2
             exit 1
           fi
 
-      - run: npm ci
+      - if: steps.existing.outputs.skip == 'false'
+        run: npm ci
 
-      - run: npm test
+      - if: steps.existing.outputs.skip == 'false'
+        run: npm test
 
       - name: .app をビルド（アドホック署名）
+        if: steps.existing.outputs.skip == 'false'
         run: npm run dist
 
       - name: zip とチェックサムを作る
+        if: steps.existing.outputs.skip == 'false'
         working-directory: dist
         run: |
           ditto -c -k --keepParent mac-arm64/naniyaru.app naniyaru-mac-arm64.zip
           shasum -a 256 naniyaru-mac-arm64.zip > naniyaru-mac-arm64.zip.sha256
 
       - name: Release を作る
+        if: steps.existing.outputs.skip == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" \
+          gh release create "${TAG}" \
             dist/naniyaru-mac-arm64.zip \
             dist/naniyaru-mac-arm64.zip.sha256 \
             --verify-tag --generate-notes

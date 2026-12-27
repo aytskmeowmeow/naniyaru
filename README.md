@@ -171,6 +171,20 @@ naniyaru reload [--refresh] [--project <id|name>]
 - `--data-dir <path>` / `NANIYARU_DATA_DIR`: DB・`config.json`・ソケットのディレクトリを切り替えられます
 - `--no-notify`: 書き込み成功時のアプリ自動リロード通知を抑止します
 
+### AI エージェント用スキル
+
+AI エージェントが `naniyaru` CLI の役割分担やドメイン制約を踏まえて操作できるよう、`.app` にスキルファイル（`SKILL.md`）を同梱しています。各エージェントのスキルディレクトリへディレクトリ単位でシンボリックリンクを作成すると、アプリの自動アップデートにもそのまま追従します。
+
+```bash
+# Claude Code の例
+mkdir -p ~/.claude/skills
+ln -sfn /Applications/naniyaru.app/Contents/Resources/skills/naniyaru ~/.claude/skills/naniyaru
+
+# Antigravity 等の例
+mkdir -p ~/.agents/skills
+ln -sfn /Applications/naniyaru.app/Contents/Resources/skills/naniyaru ~/.agents/skills/naniyaru
+```
+
 ## アップデート
 
 アプリが起動 10 秒後と 6 時間ごとに最新リリースを `gh` で確認します。

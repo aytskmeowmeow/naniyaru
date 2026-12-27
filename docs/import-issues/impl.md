@@ -167,8 +167,8 @@ design.md: `docs/import-issues/design.md`
 - **指摘:** `parseImportInput` に配列長・要素長上限が無かった（低）
   - **対応:** `createProject` と同じ上限（配列長 50・各要素長 500）のチェックを追加した
   - **状態:** 対応済み
-- **指摘:** ADR-0063 の理由節の一部が出典 D1〜D9 以外の表現（矛盾警告）を補っていた（低）
-  - **対応:** ADR-0063 の理由節から「矛盾警告が出ないようにする」を削り、出典 D1〜D9 の範囲に揃えた
+- **指摘:** ADR-0064 の理由節の一部が出典 D1〜D9 以外の表現（矛盾警告）を補っていた（低）
+  - **対応:** ADR-0064 の理由節から「矛盾警告が出ないようにする」を削り、出典 D1〜D9 の範囲に揃えた
   - **状態:** 対応済み
 - lint 化の候補: `function-signature-typing` / `@typescript-eslint/explicit-function-return-type` で `allowExpressions: false` 等を検討（代入されるアロー関数の戻り値型明示漏れを防止）
 - lint 化の候補: `code-review` `[review-secrets]` / テスト内の外部ホスト名チェック（`.example` / `localhost` / `github.com` 以外のドメイン混入を検出）

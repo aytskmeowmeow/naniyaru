@@ -49,23 +49,52 @@ npm install             # postinstall で better-sqlite3 を Electron 向けに�
 
 ## リリースの手順
 
+リリースはリリース用 PR をマージして行います。リリース用 PR は [.github/workflows/release-pr.yml](.github/workflows/release-pr.yml) が自動で作ります。
+
+1. main に PR がマージされると、`release/next` ブランチから `bump version to <version>` というリリース用 PR が作られます。バージョンは main のバージョンの patch を 1 つ上げたものです
+2. リリース用 PR が開いている間にほかの PR がマージされると、新しい PR は作られず、同じ PR が main の最新の内容で更新されます（本文の変更の一覧も更新されます）
+3. リリース用 PR をマージすると、タグ `v<version>` が作られ、[.github/workflows/release.yml](.github/workflows/release.yml) が macOS ランナーでテストとビルドを行い、`naniyaru-mac-arm64.zip` とそのチェックサム（`naniyaru-mac-arm64.zip.sha256`）を添付した Release を作ります
+4. リリースが作られた直後は、新しいリリース用 PR はできません。次に main へ PR がマージされたときに作られます
+
+使う権限は `GITHUB_TOKEN` だけで、secret は不要です。
+
+### 必要なリポジトリ設定
+
+- Settings → Actions → General → Workflow permissions の「Allow GitHub Actions to create and approve pull requests」を有効にする（無効だとリリース用 PR を作れません）
+- `release/next` にブランチ保護を付けない（ワークフローが毎回 main から作り直して force push するため）
+
+### minor / major に上げるとき
+
+リリース用 PR のブランチの上でバージョンを上げて push します。push すると、PR のタイトルと本文が新しいバージョンに合わせて自動で直ります（main のバージョン以下を push すると、直さずにワークフローが失敗します）。main にほかの PR がマージされても、PR のバージョンが patch より大きければそのまま保たれます。
+
 ```bash
-# 1. バージョンだけ上げる（コミットとタグは作らない）
-npm version patch --no-git-tag-version
-
-# 2. package.json と package-lock.json をコミットする
-#    メッセージは「英語の1行サマリ + 空行 + 日本語の本文」（例: bump version to <version>）
+git fetch origin release/next
+git switch -C release/next origin/release/next   # 手元に古い release/next があっても、リモートの最新に合わせる
+npm version minor --no-git-tag-version   # major なら npm version major
 git add package.json package-lock.json
-git commit
-
-# 3. タグを作って push する（タグは package.json のバージョンと一致させる）
-git tag -a v<version> -m "v<version>"
-git push origin main v<version>
+git commit                               # 例: bump version to <version>
+git push origin release/next
 ```
 
-`npm version patch` をそのまま使うと、コミットメッセージがバージョン番号だけになるため使わないでください。タグと `package.json` のバージョンが一致しないと、ワークフローは失敗します。
+`release/next` はリリース用 PR の更新のたびに main から作り直されるので、バージョン以外の変更はこのブランチに積まないでください（次の更新で消えます）。
 
-[.github/workflows/release.yml](.github/workflows/release.yml) が macOS ランナーでテストとビルドを行い、`naniyaru-mac-arm64.zip` とそのチェックサム（`naniyaru-mac-arm64.zip.sha256`）を Release に添付します。使う権限は `GITHUB_TOKEN` だけで、secret は不要です。
+### 注意
+
+- 普通の PR で `package.json` のバージョンを変えないでください。main のバージョンの Release が無いと判断され、マージした時点でそのバージョンがリリースされます
+- `npm version` は `--no-git-tag-version` を付けて使ってください。付けないと、コミットメッセージがバージョン番号だけのコミットとタグが手元にできます
+
+### 失敗したときの復旧
+
+- **テストやビルドで Release の作成が落ちた**: タグ `v<version>` は作られたまま残ります。一時的な失敗なら、失敗した run を Actions の画面から再実行してください。復旧するまでは、main に PR をマージしてもリリース用 PR は作られず、そのタグでのリリースのやり直しだけが走ります。タグのコミットのままでは直らないときは、タグを消して（`git push origin :refs/tags/v<version>`）、直したコミットを main に入れてください。そのとき、main の先頭に新しくタグが作られます
+- **リリース用ブランチの作り直しが拒まれた**（ワークフローが `release/next` を読んだ後に、人が `release/next` に push したとき）: 失敗した run を Actions の画面から再実行してください。新しいバージョンを読み直して作り直します。その後に main の run が成功していれば、再実行は要りません（古い run を再実行しても、main が先に進んでいれば何もせずに終わります）
+- **下書きの Release が残った**（アセットのアップロード中に落ちたとき）: `release.yml` は下書きを見つけると失敗します。GitHub の Releases の画面か `gh release delete v<version>` で下書きを消してから、ワークフローを再実行してください
+- **リリース用 PR の更新が `release/next` の push で拒まれた**（`GITHUB_TOKEN` には `.github/workflows/` を変える権限が無いため、ワークフローを変える PR が入った後に起こりうる）: リリース用 PR を閉じて `release/next` ブランチを消してください。次に main へ push されると作り直されます
+- **手でタグを push してリリースする**: 自動の流れが使えないときは、今までどおりタグを push してもリリースできます。タグは、タグを付けるコミットの `package.json` のバージョンと一致させてください（一致しないとワークフローは失敗します。`<commit>` には普通は main の先頭を指定します）。自動の流れと同じタグで重なっても、同じタグのリリースは順に動き、後の方は Release が既にあれば何もせずに終わります
+
+  ```bash
+  git tag -a v<version> -m "v<version>" <commit>
+  git push origin v<version>
+  ```
 
 ## 動作確認の手順
 
