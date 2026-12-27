@@ -1,6 +1,6 @@
 {
   "name": "naniyaru",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "private": true,
   "description": "GitHub の Issue/PR から「次にやること・マージできるもの」を一目で見る macOS メニューバーアプリ",
   "main": "./out/main/index.js",
