@@ -86,6 +86,12 @@ describe('parseCliArgs', () => {
     }
   });
 
+  it('task のヘルプに指定できるステージの一覧が出る', () => {
+    expect(formatHelp('task')).toContain(
+      'Stages: waiting | ready | inProgress | mergeWait | releaseWait\n',
+    );
+  });
+
   it('未知のオプションや不正な ID は INVALID_ARGUMENT を投げる', () => {
     expect(() => parseCliArgs(['project', 'list', '--unknown'], {})).toThrow();
     expect(() => parseCliArgs(['task', 'show', '0'], {})).toThrow();

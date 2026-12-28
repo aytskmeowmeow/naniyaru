@@ -1,4 +1,5 @@
 import type { JSX } from 'react';
+import { completionNotice } from '../../shared/task';
 import type { Card, IssueRef, TaskView } from '../../shared/types';
 import { STAGE_LABEL } from '../../shared/types';
 import { PrRow, refLabel } from './PrRow';
@@ -16,6 +17,7 @@ interface TaskSectionProps {
 export function TaskSection({ card, task }: TaskSectionProps): JSX.Element {
   const cardRepo = card.repo ?? '';
   const hasLinks = task.issueRef !== null || task.prRef !== null;
+  const notice = completionNotice(card.stage, task.completable);
 
   return (
     <div className="task">
@@ -25,7 +27,7 @@ export function TaskSection({ card, task }: TaskSectionProps): JSX.Element {
       {task.conflict && task.computedStage && (
         <div className="warn">⚠ GitHub の状況では「{STAGE_LABEL[task.computedStage]}」です</div>
       )}
-      {task.completable && <div className="note task-completable">完了にできます</div>}
+      {notice && <div className="note task-completable">{notice}</div>}
 
       {hasLinks && (
         <div className="task-links">

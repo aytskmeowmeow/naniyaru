@@ -47,16 +47,16 @@ function byNumber(cards: ComputedIssue[], n: number): ComputedIssue {
 
 const base = { inProgressLabel: 'in progress', prs: [] };
 
-// ADR-0006
+// ADR-0066
 describe('computeIssues: ステージ判定', () => {
   it('ブロッカー・担当者・ラベルなしは着手可能', () => {
     const cards = computeIssues({ ...base, issues: [issue(1)] });
     expect(byNumber(cards, 1).stage).toBe('ready');
   });
 
-  it('担当者ありでラベルなしは Ready(担当者あり)', () => {
+  it('担当者ありでラベルなしも着手可能', () => {
     const cards = computeIssues({ ...base, issues: [issue(1, { assignees: ['me'] })] });
-    expect(byNumber(cards, 1).stage).toBe('assigned');
+    expect(byNumber(cards, 1).stage).toBe('ready');
   });
 
   it('inProgress ラベルありは作業中', () => {
@@ -302,7 +302,7 @@ describe('newlyReady', () => {
   });
 
   it('前回に無かった着手可能だけを返す', () => {
-    const cards = [taskCard(1, 'ready'), taskCard(2, 'ready'), taskCard(3, 'assigned')];
+    const cards = [taskCard(1, 'ready'), taskCard(2, 'ready'), taskCard(3, 'releaseWait')];
     expect(newlyReady(new Set(['task:1']), cards).map((c) => c.key)).toEqual(['task:2']);
   });
 });

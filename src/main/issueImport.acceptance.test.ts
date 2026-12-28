@@ -181,8 +181,8 @@ describe('Issue インポート: DB 一括保存（受け入れ）', () => {
       {
         title: 'batch dup 4',
         issue: { repo: 'acme/app', number: 4 },
-        stage: 'assigned',
-        lastComputedStage: 'assigned',
+        stage: 'inProgress',
+        lastComputedStage: 'inProgress',
       },
     ];
 
@@ -427,7 +427,7 @@ describe('Issue インポート: 取得・ステージ計算・エラー処理�
     db.close();
   });
 
-  it('AC-7: 5 ステージと本文 Blocked by 代用、および PR 一覧取得失敗時のフォールバックを計算して保存する', async () => {
+  it('AC-7: 各ステージと本文 Blocked by 代用、および PR 一覧取得失敗時のフォールバックを計算して保存する', async () => {
     const { db, tasks, projectId } = openFixture(['acme/app', 'acme/api']);
 
     const appIssues: IssueData[] = [
@@ -495,8 +495,8 @@ describe('Issue インポート: 取得・ステージ計算・エラー処理�
     expect(byKey.get('acme/app#1')?.lastComputedStage).toBe('waiting');
     expect(byKey.get('acme/app#2')?.stage).toBe('ready');
     expect(byKey.get('acme/app#2')?.lastComputedStage).toBe('ready');
-    expect(byKey.get('acme/app#3')?.stage).toBe('assigned');
-    expect(byKey.get('acme/app#3')?.lastComputedStage).toBe('assigned');
+    expect(byKey.get('acme/app#3')?.stage).toBe('ready');
+    expect(byKey.get('acme/app#3')?.lastComputedStage).toBe('ready');
     expect(byKey.get('acme/app#4')?.stage).toBe('inProgress');
     expect(byKey.get('acme/app#4')?.lastComputedStage).toBe('inProgress');
     expect(byKey.get('acme/app#5')?.stage).toBe('mergeWait');

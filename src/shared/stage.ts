@@ -24,18 +24,16 @@ export function isPrReady(pr: Pick<PrData, 'ci' | 'review' | 'mergeable'>): bool
 }
 
 /**
- * ステージ判定。優先順位は 待機 > マージ待ち > 作業中 > Ready(担当者あり) > 着手可能。
+ * open の Issue のステージ判定。優先順位は 待機 > マージ待ち > 作業中 > 着手可能。
  */
 export function decideStage(params: {
   openBlockerCount: number;
   prCount: number;
   hasInProgressLabel: boolean;
-  assigneeCount: number;
 }): Stage {
   if (params.openBlockerCount > 0) return 'waiting';
   if (params.prCount > 0) return 'mergeWait';
   if (params.hasInProgressLabel) return 'inProgress';
-  if (params.assigneeCount > 0) return 'assigned';
   return 'ready';
 }
 
@@ -168,7 +166,6 @@ export function computeIssues(input: BoardInput): ComputedIssue[] {
         openBlockerCount: openBlockers.length,
         prCount: (prsByIssue.get(key) ?? []).length,
         hasInProgressLabel: issue.labels.includes(input.inProgressLabel),
-        assigneeCount: issue.assignees.length,
       }),
     );
   }

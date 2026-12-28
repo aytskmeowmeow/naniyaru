@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildBoard,
+  completionNotice,
   computeTaskStage,
   isCardMergeable,
   isCompletable,
@@ -159,18 +160,18 @@ describe('validateLinkInput', () => {
   });
 });
 
-// ADR-0006
+// ADR-0066
 describe('computeTaskStage', () => {
   it('Issue も PR もなければ null（計算ステージなし）', () => {
     expect(computeTaskStage(stageInput())).toBeNull();
   });
 
-  it('open の Issue（ブロッカーなし）は着手可能、担当者あり・作業中ラベルも既存ルールどおり', () => {
+  it('open の Issue（ブロッカーなし）は担当者がいても着手可能、作業中ラベルがあれば作業中', () => {
     const base = { issue: ref(1), linkedIssue: linkedIssue(1) };
     expect(computeTaskStage(stageInput({ ...base, issueCard: issueCard(1) }))).toBe('ready');
     expect(
       computeTaskStage(stageInput({ ...base, issueCard: issueCard(1, { assignees: ['me'] }) })),
-    ).toBe('assigned');
+    ).toBe('ready');
     expect(
       computeTaskStage(
         stageInput({ ...base, issueCard: issueCard(1, { labels: ['in progress'] }) }),
@@ -234,7 +235,22 @@ describe('computeTaskStage', () => {
     ).toBe('ready');
   });
 
-  it('Issue なしで PR が open ならマージ待ち、merged / closed なら null', () => {
+  it('Issue なし、または Issue が closed で、紐づけ PR が merged ならリリース待ち', () => {
+    const merged = linkedPr(9, { state: 'MERGED' });
+    expect(computeTaskStage(stageInput({ pr: ref(9), linkedPr: merged }))).toBe('releaseWait');
+    expect(
+      computeTaskStage(
+        stageInput({
+          issue: ref(1),
+          pr: ref(9),
+          linkedIssue: linkedIssue(1, { state: 'CLOSED' }),
+          linkedPr: merged,
+        }),
+      ),
+    ).toBe('releaseWait');
+  });
+
+  it('Issue なしで PR が open ならマージ待ち、closed なら null', () => {
     expect(computeTaskStage(stageInput({ pr: ref(9), linkedPr: linkedPr(9) }))).toBe('mergeWait');
     expect(
       computeTaskStage(stageInput({ pr: ref(9), linkedPr: linkedPr(9, { state: 'CLOSED' }) })),
@@ -293,7 +309,20 @@ describe('computeTaskStage', () => {
   });
 });
 
-// ADR-0005
+// ADR-0067
+describe('completionNotice', () => {
+  it('リリース待ちの列は、完了にできる状態かを問わずリリース後の完了を促す', () => {
+    expect(completionNotice('releaseWait', true)).toBe('リリースしたら完了にしてください');
+    expect(completionNotice('releaseWait', false)).toBe('リリースしたら完了にしてください');
+  });
+
+  it('それ以外の列は、完了にできる状態のときだけ「完了にできます」', () => {
+    expect(completionNotice('mergeWait', true)).toBe('完了にできます');
+    expect(completionNotice('mergeWait', false)).toBeNull();
+  });
+});
+
+// ADR-0065
 describe('reconcileStage', () => {
   // ADR-0008
   it('unknown なら何も変えない', () => {
@@ -355,7 +384,7 @@ describe('isConflict', () => {
   });
 });
 
-// ADR-0009
+// ADR-0067
 describe('isCompletable', () => {
   it('Issue が closed なら完了にできる', () => {
     expect(isCompletable({ state: 'CLOSED' }, null)).toBe(true);
@@ -474,7 +503,7 @@ describe('stageOf', () => {
   });
 });
 
-// ADR-0005
+// ADR-0065
 describe('isStage', () => {
   it('5 値だけ true', () => {
     expect(isStage('mergeWait')).toBe(true);
@@ -485,7 +514,7 @@ describe('isStage', () => {
 
 // ADR-0034
 describe('stageMismatchMessage', () => {
-  const code = ['waiting', 'ready', 'assigned', 'inProgress', 'mergeWait'];
+  const code = ['waiting', 'ready', 'inProgress', 'mergeWait', 'releaseWait'];
 
   it('一致なら null（並びが違っても一致）', () => {
     expect(stageMismatchMessage(code, code)).toBeNull();
@@ -493,8 +522,8 @@ describe('stageMismatchMessage', () => {
   });
 
   it('DB に足りないとき、DB に無い値を出す', () => {
-    const msg = stageMismatchMessage(code, ['waiting', 'ready', 'assigned', 'inProgress']);
-    expect(msg).toBe('DB のステージ一覧がアプリと一致しません\nDB に無い: mergeWait');
+    const msg = stageMismatchMessage(code, ['waiting', 'ready', 'inProgress', 'mergeWait']);
+    expect(msg).toBe('DB のステージ一覧がアプリと一致しません\nDB に無い: releaseWait');
   });
 
   it('DB に余計なものがあるとき、アプリに無い値を名前順で出す', () => {
@@ -503,9 +532,9 @@ describe('stageMismatchMessage', () => {
   });
 
   it('両方あるとき、2 行とも出す', () => {
-    const msg = stageMismatchMessage(code, ['waiting', 'ready', 'assigned', 'inProgress', 'old']);
+    const msg = stageMismatchMessage(code, ['waiting', 'ready', 'inProgress', 'mergeWait', 'old']);
     expect(msg).toBe(
-      'DB のステージ一覧がアプリと一致しません\nDB に無い: mergeWait\nアプリに無い: old',
+      'DB のステージ一覧がアプリと一致しません\nDB に無い: releaseWait\nアプリに無い: old',
     );
   });
 });
@@ -670,7 +699,7 @@ describe('buildBoard', () => {
     expect(cards[0]?.openBlockers[0]?.place).toBe('ready');
   });
 
-  // ADR-0009
+  // ADR-0067
   it('completable / 状態を持つ', () => {
     const cards = buildBoard({
       issues: [],

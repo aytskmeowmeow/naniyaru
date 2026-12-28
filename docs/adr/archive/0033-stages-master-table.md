@@ -1,10 +1,10 @@
 # ADR-0033. ステージの値は `stages` マスタテーブルで持ち、`tasks` から外部キーで参照する
 
-- 状態: 有効
+- 状態: 置き換え済み（ADR-0068、2026-12-28）
 - 決定日: 2026-12-19
 - 出典: docs/db-review「ステージのマスタテーブル」
 - 置き換え元: なし
-- テスト: 既存。`src/main/db.test.ts` の `describe('stages マスタ（ADR-0033）')`（新しい空の DB に 5 つのステージが入る、`tasks.stage` / `last_computed_stage` に `stages` に無い値を入れると外部キー違反になる、使用中のステージの削除が拒否される、`archived_tasks` の `stage` / `last_computed_stage` には外部キーが付かない）
+- テスト: なし: 無効になった ADR
 
 ## 決定
 
@@ -25,3 +25,4 @@
 ## 影響・制約
 
 - 起動時にコードのステージ一覧と `stages` の中身を突き合わせる（ADR-0034）
+- 紐づけた PR が merged なら計算ステージを持つようになり、`last_computed_stage` が NULL になる条件が変わったので、ADR-0068 に置き換えた

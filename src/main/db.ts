@@ -69,7 +69,7 @@ function migrate(db: Db, userDataDir: string): void {
   }
 }
 
-/** 版 1: 全テーブルを作る（stages マスタ・外部キー・リンク用のテーブル。ADR-0033・ADR-0035・ADR-0037）。app_state は最後に作る */
+/** 版 1: 全テーブルを作る（stages マスタ・外部キー・リンク用のテーブル。ADR-0035・ADR-0037・ADR-0068）。app_state は最後に作る */
 function createV1(db: Db): void {
   db.exec('CREATE TABLE stages (name TEXT PRIMARY KEY)');
   db.exec(
@@ -111,7 +111,7 @@ function createV1(db: Db): void {
     created_at TEXT NOT NULL
   )`);
   db.exec('CREATE INDEX task_urls_task ON task_urls (task_id)');
-  // アーカイブ側。stage 系に外部キーは付けない（ADR-0033）
+  // アーカイブ側。stage 系に外部キーは付けない（ADR-0068）
   db.exec(`CREATE TABLE archived_projects (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
@@ -177,7 +177,23 @@ function migrateV2(db: Db): void {
   )`);
 }
 
-const MIGRATIONS: ReadonlyArray<Migration> = [{ run: createV1 }, { run: migrateV2 }];
+/**
+ * 版 3: ステージに releaseWait を足し、assigned を無くして ready にまとめる。archived_tasks は変えない。
+ * 移行中は外部キーの検査が止まっているので、tasks を書き換えてから stages の assigned を消す。
+ * last_computed_stage も書き換えて、次の計算で「変わった」とみなされないようにする（ADR-0065）
+ */
+function migrateV3(db: Db): void {
+  db.exec("INSERT INTO stages (name) VALUES ('releaseWait')");
+  db.exec("UPDATE tasks SET stage = 'ready' WHERE stage = 'assigned'");
+  db.exec("UPDATE tasks SET last_computed_stage = 'ready' WHERE last_computed_stage = 'assigned'");
+  db.exec("DELETE FROM stages WHERE name = 'assigned'");
+}
+
+const MIGRATIONS: ReadonlyArray<Migration> = [
+  { run: createV1 },
+  { run: migrateV2 },
+  { run: migrateV3 },
+];
 
 /** 起動時の突き合わせ用。stages テーブルの中身を返す */
 export function readStageNames(db: Db): string[] {

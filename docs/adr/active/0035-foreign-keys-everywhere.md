@@ -9,7 +9,7 @@
 ## 決定
 
 - テーブル間の参照には、すべて外部キーを張る
-  - `stages` への参照（ADR-0033）
+  - `stages` への参照（ADR-0068）
   - `tasks.project_id` → `projects.id`
   - `project_repos.project_id` → `projects.id`
   - リンク用のテーブル → `tasks.id`（ADR-0037）

@@ -1,3 +1,4 @@
+import { STAGES } from '../shared/types';
 import { CliError, type OutputFormat } from './types';
 
 export interface GlobalOptions {
@@ -807,7 +808,7 @@ export function formatHelp(topic?: string): string {
       '  complete <id> [--project <id|name>]',
       '  url <list|add|update|remove> ...',
       '',
-      'Stages: waiting | ready | assigned | inProgress | mergeWait',
+      `Stages: ${STAGES.join(' | ')}`,
       '',
       'Examples:',
       '  naniyaru task list --stage ready',
