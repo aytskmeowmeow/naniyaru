@@ -14,7 +14,7 @@ import {
 } from './db';
 
 /** 移行の最新の版 */
-const LATEST_VERSION = 2;
+const LATEST_VERSION = 3;
 
 const T = '2026-01-01T00:00:00.000Z';
 
@@ -211,7 +211,7 @@ describe('DB: 移行', () => {
     });
 
     // ADR-0061
-    it('版 1 の DB を開くと既存データを保持したまま版 2 へ移行する', () => {
+    it('版 1 の DB を開くと既存データを保持したまま最新の版へ移行する', () => {
       const v1 = createV1Database();
       v1.exec(`INSERT INTO projects (id, name, created_at) VALUES (1, 'alpha', '${T}')`);
       v1.exec(
@@ -235,7 +235,7 @@ describe('DB: 移行', () => {
       v1.close();
 
       const db = openDatabase(dir);
-      expect(userVersion(db)).toBe(2);
+      expect(userVersion(db)).toBe(LATEST_VERSION);
       expect(tableNames(db)).toContain('task_dependencies');
       expect(tableNames(db)).toContain('archived_task_dependencies');
       const indexes = indexNames(db);
@@ -275,10 +275,69 @@ describe('DB: 移行', () => {
       ]);
       db.close();
     });
+
+    // ADR-0065, ADR-0068
+    it('版 3 の移行で assigned が ready に移り、stages は新しい 5 つになる（archived_tasks は変えない）', () => {
+      const v1 = createV1Database();
+      v1.exec(`INSERT INTO projects (id, name, created_at) VALUES (1, 'alpha', '${T}')`);
+      v1.exec(`INSERT INTO tasks (id, project_id, title, stage, last_computed_stage, created_at, done_at)
+        VALUES (10, 1, 'open', 'assigned', 'assigned', '${T}', NULL),
+               (11, 1, 'done', 'assigned', NULL, '${T}', '${T}'),
+               (12, 1, 'moved', 'inProgress', 'assigned', '${T}', NULL)`);
+      v1.exec(`INSERT INTO archived_projects (id, name, repos, created_at, archived_at)
+        VALUES (2, 'old', '[]', '${T}', '${T}')`);
+      v1.exec(`INSERT INTO archived_tasks (id, project_id, title, stage, last_computed_stage, created_at, archived_at)
+        VALUES (20, 2, 'archived', 'assigned', 'assigned', '${T}', '${T}')`);
+      v1.close();
+
+      const db = openDatabase(dir);
+      expect(readStageNames(db).sort()).toEqual([
+        'inProgress',
+        'mergeWait',
+        'ready',
+        'releaseWait',
+        'waiting',
+      ]);
+      expect(
+        db.prepare('SELECT id, stage, last_computed_stage, done_at FROM tasks ORDER BY id').all(),
+      ).toEqual([
+        { id: 10, stage: 'ready', last_computed_stage: 'ready', done_at: null },
+        { id: 11, stage: 'ready', last_computed_stage: null, done_at: T },
+        { id: 12, stage: 'inProgress', last_computed_stage: 'ready', done_at: null },
+      ]);
+      expect(db.prepare('SELECT stage, last_computed_stage FROM archived_tasks').all()).toEqual([
+        { stage: 'assigned', last_computed_stage: 'assigned' },
+      ]);
+      expect(db.pragma('foreign_key_check')).toEqual([]);
+      db.close();
+    });
   });
 
   // ADR-0042
   describe('移行の失敗（ADR-0042）', () => {
+    it('版 3 の移行途中で失敗したら、版 2 のままロールバックされる', () => {
+      // 版 3 の段の最後の文（stages の削除）をトリガーで失敗させる
+      const v1 = createV1Database();
+      v1.exec(`INSERT INTO projects (id, name, created_at) VALUES (1, 'alpha', '${T}')`);
+      v1.exec(`INSERT INTO tasks (id, project_id, title, stage, last_computed_stage, created_at)
+        VALUES (10, 1, 'task', 'assigned', 'assigned', '${T}')`);
+      v1.exec(`CREATE TRIGGER fail_stage_delete BEFORE DELETE ON stages
+        BEGIN SELECT RAISE(ABORT, 'fail'); END`);
+      v1.close();
+
+      expect(() => openDatabase(dir)).toThrow();
+
+      const after = openRaw();
+      expect(userVersion(after)).toBe(2);
+      expect(after.prepare('SELECT name FROM stages ORDER BY name').all()).toEqual(
+        ['assigned', 'inProgress', 'mergeWait', 'ready', 'waiting'].map((name) => ({ name })),
+      );
+      expect(after.prepare('SELECT stage, last_computed_stage FROM tasks').all()).toEqual([
+        { stage: 'assigned', last_computed_stage: 'assigned' },
+      ]);
+      after.close();
+    });
+
     it('移行が失敗したら、DB は失敗した段の前の版のまま残る（部分的に反映されない）', () => {
       // 版 0 の DB に、版 1 の段の最後に作られる app_state を先に置いて、段の最後の文で失敗させる
       const raw = new Database(dbPath());
@@ -321,9 +380,9 @@ describe('DB: 移行', () => {
 });
 
 describe('DB: スキーマ', () => {
-  // ADR-0033
-  describe('stages マスタ（ADR-0033）', () => {
-    const FIVE = ['assigned', 'inProgress', 'mergeWait', 'ready', 'waiting'];
+  // ADR-0068
+  describe('stages マスタ（ADR-0068）', () => {
+    const FIVE = ['inProgress', 'mergeWait', 'ready', 'releaseWait', 'waiting'];
 
     it('新しい DB に 5 つのステージが入る', () => {
       const fresh = openDatabase(dir);
@@ -793,8 +852,8 @@ describe('DB: タスク', () => {
     });
   });
 
-  // ADR-0005
-  describe('ステージの保存（ADR-0005）', () => {
+  // ADR-0065
+  describe('ステージの保存（ADR-0065）', () => {
     it('手動で選んだステージを保存し、開き直しても残る', () => {
       const first = openFixture();
       const id = first.tasks.create(first.projectId, 'task');
@@ -816,23 +875,23 @@ describe('DB: タスク', () => {
         lastComputedStage: 'mergeWait',
       });
 
-      tasks.setStage(projectId, id, 'assigned');
+      tasks.setStage(projectId, id, 'releaseWait');
       expect(tasks.list(projectId)[0]).toMatchObject({
-        stage: 'assigned',
+        stage: 'releaseWait',
         lastComputedStage: 'mergeWait',
       });
 
-      tasks.applyReconcile(projectId, id, 'assigned', null);
+      tasks.applyReconcile(projectId, id, 'releaseWait', null);
       expect(tasks.list(projectId)[0]).toMatchObject({
-        stage: 'assigned',
+        stage: 'releaseWait',
         lastComputedStage: null,
       });
       db.close();
     });
   });
 
-  // ADR-0009
-  describe('完了は手動だけ（ADR-0009）', () => {
+  // ADR-0067
+  describe('完了は手動だけ（ADR-0067）', () => {
     it('完了にしたタスクは未完了の一覧から消え、行は残る', () => {
       const { db, tasks, projectId } = openFixture();
       const a = tasks.create(projectId, 'a');

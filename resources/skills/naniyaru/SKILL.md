@@ -19,7 +19,8 @@ description: |
 
 ## ドメイン制約
 
-- **ステージ 5 値**: `waiting` / `ready` / `assigned` / `inProgress` / `mergeWait`
+- **ステージ 5 値**: `waiting` / `ready` / `inProgress` / `mergeWait` / `releaseWait`
+  - `releaseWait` は PR がマージ済みでリリース前の状態。リリースは検知しないので、リリースしたら手動で完了にする
   - 手動変更できるが、紐づけた Issue / PR から計算されるステージが変わったときだけ自動で上書きされる
   - 保存済みステージが計算ステージと異なる間は「矛盾」として警告される（状態が不明な間は自動移動も矛盾警告も行わない）
 - **手動完了**: タスクは `task complete` で手動完了にしたときだけ完了になる。Issue の close や PR の merge / close では自動完了しない

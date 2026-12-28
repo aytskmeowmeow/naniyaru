@@ -117,7 +117,9 @@ export interface TaskStageInput {
 
 /**
  * 紐づけ Issue / PR から計算するステージ。
- * 状態が分からなければ 'unknown'、Issue も open の PR もなければ null。
+ * 状態が分からなければ 'unknown'。紐づけ Issue が open なら依存関係などから決める。
+ * Issue なし、または Issue が closed なら、紐づけ PR が open で「マージ待ち」、merged で「リリース待ち」、
+ * それ以外は null。
  */
 export function computeTaskStage(input: TaskStageInput): ComputedStage {
   const { issue, pr, linkedIssue, linkedPr, issueCard } = input;
@@ -135,11 +137,11 @@ export function computeTaskStage(input: TaskStageInput): ComputedStage {
       openBlockerCount: issueCard.openBlockers.length,
       prCount: prKeys.size,
       hasInProgressLabel: issueCard.labels.includes(input.inProgressLabel),
-      assigneeCount: issueCard.assignees.length,
     });
   }
   // Issue なし、または紐づけ Issue が closed
-  return prOpen ? 'mergeWait' : null;
+  if (prOpen) return 'mergeWait';
+  return linkedPr?.state === 'MERGED' ? 'releaseWait' : null;
 }
 
 export interface ReconcileResult {
@@ -183,6 +185,15 @@ export function isCompletable(
   pr: Pick<LinkedPrView, 'state'> | null,
 ): boolean {
   return issue?.state === 'CLOSED' || (pr !== null && pr.state !== 'OPEN');
+}
+
+/**
+ * カードに出す完了の案内。「リリース待ち」の列では、完了にできる状態かを問わずリリース後の完了を促す
+ * （stage はカードのある列。計算ステージではない）
+ */
+export function completionNotice(stage: Stage, completable: boolean): string | null {
+  if (stage === 'releaseWait') return 'リリースしたら完了にしてください';
+  return completable ? '完了にできます' : null;
 }
 
 export interface LookupTask {

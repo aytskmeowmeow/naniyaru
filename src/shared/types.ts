@@ -47,16 +47,22 @@ export interface PrData {
   mergeable: MergeableState;
 }
 
-export type Stage = 'waiting' | 'ready' | 'assigned' | 'inProgress' | 'mergeWait';
+export type Stage = 'waiting' | 'ready' | 'inProgress' | 'mergeWait' | 'releaseWait';
 
-export const STAGES: readonly Stage[] = ['waiting', 'ready', 'assigned', 'inProgress', 'mergeWait'];
+export const STAGES: readonly Stage[] = [
+  'waiting',
+  'ready',
+  'inProgress',
+  'mergeWait',
+  'releaseWait',
+];
 
 export const STAGE_LABEL: Record<Stage, string> = {
   waiting: '待機',
   ready: '着手可能',
-  assigned: 'Ready（担当者あり）',
   inProgress: '作業中',
   mergeWait: 'マージ待ち',
+  releaseWait: 'リリース待ち',
 };
 
 /**
@@ -129,7 +135,7 @@ export interface TaskView {
   computedStage: Stage | null;
   /** 保存済みステージが計算ステージと食い違っている */
   conflict: boolean;
-  /** 「完了にできます」 */
+  /** 完了にできる状態。カードに出す文言は completionNotice が決める */
   completable: boolean;
 }
 

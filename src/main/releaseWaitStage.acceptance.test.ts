@@ -197,6 +197,7 @@ function taskRow(
 }
 
 describe('リリース待ちのステージ: DB とインポート（受け入れ）', () => {
+  // ADR-0066
   it('AC-4: 担当者のいる Issue をインポートすると「着手可能」で作られる', async () => {
     const db = openDatabase(dir);
     try {
@@ -238,6 +239,7 @@ describe('リリース待ちのステージ: DB とインポート（受け入�
     }
   });
 
+  // ADR-0065, ADR-0068
   it('AC-7: 版 2 の DB の assigned が ready に移り、ほかのデータは変わらない', () => {
     createV2();
     const expected = {
@@ -265,6 +267,7 @@ describe('リリース待ちのステージ: DB とインポート（受け入�
     }
   });
 
+  // ADR-0068
   it('AC-8 (a): 新しい DB は版 3 で作られ、ステージは新しい 5 つになる', () => {
     const db = openDatabase(dir);
     try {
@@ -275,6 +278,7 @@ describe('リリース待ちのステージ: DB とインポート（受け入�
     }
   });
 
+  // ADR-0042
   it('AC-8 (b): 移行の最後で失敗したら、版 2 のまま何も変わらない', () => {
     createV2(
       "CREATE TRIGGER fail_stage_delete BEFORE DELETE ON stages BEGIN SELECT RAISE(ABORT, 'simulated failure'); END;",
