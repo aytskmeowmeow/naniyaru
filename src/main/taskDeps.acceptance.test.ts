@@ -308,7 +308,7 @@ describe('タスク間の依存関係テーブル（受け入れ）', () => {
   it('AC-1: 新規 DB（版 0）の移行で依存関係テーブルとインデックスが作られる', () => {
     const db = openDatabase(dir);
     try {
-      expect(userVersion(db)).toBe(2);
+      expect(userVersion(db)).toBe(3);
       expect(foreignKeysEnabled(db)).toBe(1);
       expect(tableNames(db)).toContain('task_dependencies');
       expect(tableNames(db)).toContain('archived_task_dependencies');
@@ -331,11 +331,11 @@ describe('タスク間の依存関係テーブル（受け入れ）', () => {
     }
   });
 
-  it('AC-2: 既存の版 1 の DB から版 2 へ移行でき、既存データがすべて保持される', () => {
+  it('AC-2: 既存の版 1 の DB から最新の版へ移行でき、既存データがすべて保持される', () => {
     createV1WithSampleData();
     const db = openDatabase(dir);
     try {
-      expect(userVersion(db)).toBe(2);
+      expect(userVersion(db)).toBe(3);
       expect(tableNames(db)).toContain('task_dependencies');
       expect(tableNames(db)).toContain('archived_task_dependencies');
       expect(indexNames(db)).toContain('tasks_project_id_id');
@@ -362,7 +362,7 @@ describe('タスク間の依存関係テーブル（受け入れ）', () => {
 
     const reopened = openDatabase(dir);
     try {
-      expect(userVersion(reopened)).toBe(2);
+      expect(userVersion(reopened)).toBe(3);
       expect(reopened.prepare('SELECT id, name FROM projects').all()).toEqual([
         { id: p1, name: 'alpha' },
       ]);

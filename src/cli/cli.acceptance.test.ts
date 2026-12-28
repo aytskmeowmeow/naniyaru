@@ -526,7 +526,7 @@ describe('AC-5: タスクのタイトル変更・ステージ変更・メモ更�
     expectErr(await cli(['task', 'rename', id, '別', '--project', 'P2']), 3, 'NOT_FOUND');
 
     // stage 5 値すべて + 不正値
-    for (const s of ['waiting', 'ready', 'assigned', 'inProgress', 'mergeWait']) {
+    for (const s of ['waiting', 'ready', 'inProgress', 'mergeWait', 'releaseWait']) {
       const st = getRecord(expectOk(await cli(['task', 'stage', id, s])), 'task');
       expect(st['stage']).toBe(s);
     }
