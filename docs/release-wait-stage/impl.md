@@ -12,7 +12,7 @@ design.md: `docs/release-wait-stage/design.md`
 | 4. README・同梱スキルの説明 | 完了 | design.md と突き合わせて確認した |
 | 5. 単体テストの更新と追加 | 完了 | |
 | 6. ADR | 完了 | ADR-0005・ADR-0006・ADR-0009・ADR-0033 を ADR-0065・ADR-0066・ADR-0067・ADR-0068 に置き換えた。D8 は ADR-0008、D9 は ADR-0034 の影響・制約に書いた |
-| 7. 後続の Issue の起票（D6） | 未着手 | PR を作る前に、ユーザーの承認を得てから |
+| 7. 後続の Issue の起票（D6） | 完了 | #47 |
 
 ## 構成
 
