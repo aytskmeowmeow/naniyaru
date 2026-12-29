@@ -359,7 +359,7 @@ describe('AC-3: タスクの一覧（絞り込み）と詳細取得', (): void =
       getArray(expectOk(await cli(['task', 'list', '--project', 'P1', '--stage', 'inProgress'])), 'tasks'),
     ).toHaveLength(1);
     expect(
-      getArray(expectOk(await cli(['task', 'list', '--project', 'P1', '--stage', 'waiting'])), 'tasks'),
+      getArray(expectOk(await cli(['task', 'list', '--project', 'P1', '--stage', 'mergeWait'])), 'tasks'),
     ).toHaveLength(0);
     expect(
       getArray(expectOk(await cli(['task', 'list', '--project', 'P1', '--issue', 'owner/repo#12'])), 'tasks'),
@@ -426,7 +426,7 @@ describe('AC-4: タスクの作成（一括属性指定・バリデーション�
       'task',
     );
     expect(basic['title']).toBe('基本タスク');
-    expect(basic['stage']).toBe('ready');
+    expect(basic['stage']).toBe('backlog');
 
     const full = getRecord(
       expectOk(
@@ -526,7 +526,7 @@ describe('AC-5: タスクのタイトル変更・ステージ変更・メモ更�
     expectErr(await cli(['task', 'rename', id, '別', '--project', 'P2']), 3, 'NOT_FOUND');
 
     // stage 5 値すべて + 不正値
-    for (const s of ['waiting', 'ready', 'inProgress', 'mergeWait', 'releaseWait']) {
+    for (const s of ['backlog', 'ready', 'inProgress', 'mergeWait', 'releaseWait']) {
       const st = getRecord(expectOk(await cli(['task', 'stage', id, s])), 'task');
       expect(st['stage']).toBe(s);
     }
@@ -906,9 +906,9 @@ describe('AC-10: リロード通知の自動送信・--no-notify・明示的 rel
     expect(received.at(-1)?.refreshProjectIds).toBeUndefined();
     expect(received.at(-1)?.suppressReady).toBeUndefined();
 
-    // task create（既定 ready）
+    // task create（--stage ready）
     const tReady = getRecord(
-      expectOk(await cli(['task', 'create', 'ReadyTask', '--project', 'Main'])),
+      expectOk(await cli(['task', 'create', 'ReadyTask', '--project', 'Main', '--stage', 'ready'])),
       'task',
     );
     const tReadyId = getNumber(tReady, 'id');

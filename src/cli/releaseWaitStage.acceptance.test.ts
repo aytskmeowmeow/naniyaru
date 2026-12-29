@@ -5,7 +5,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runCli, type CliRunResult } from './run';
 
-const STAGE_NAMES = ['waiting', 'ready', 'inProgress', 'mergeWait', 'releaseWait'];
+const STAGE_NAMES = ['backlog', 'ready', 'inProgress', 'mergeWait', 'releaseWait'];
 
 let tmpRoot: string;
 
