@@ -6,13 +6,13 @@ design.md: `docs/backlog-and-block/design.md`
 
 | 項目 | 状態 | メモ |
 |---|---|---|
-| 1. ステージの一覧・計算・上書き・矛盾（`src/shared/`） | 未着手 | |
-| 2. ブロッカーの取得の撤去（`src/main/fetcher.ts`・`ghParse.ts`・`issueImporter.ts`、`src/shared/parse.ts`） | 未着手 | |
-| 3. DB の版 4 への移行と、新しいタスクの初期ステージ（`src/main/db.ts`・`issueImporter.ts`、`src/cli/run.ts`） | 未着手 | |
-| 4. 画面とメニューバーの撤去（`src/renderer/`・`src/main/index.ts`・`src/shared/project.ts`） | 未着手 | |
-| 5. README・CONTRIBUTING・同梱スキルの説明 | 未着手 | |
-| 6. 単体テストの更新と追加 | 未着手 | |
-| 7. ADR | 未着手 | メインが検証の後に書く。対象は design.md の「関係する active の ADR」 |
+| 1. ステージの一覧・計算・上書き・矛盾（`src/shared/`） | 完了 | |
+| 2. ブロッカーの取得の撤去（`src/main/fetcher.ts`・`ghParse.ts`・`issueImporter.ts`、`src/shared/parse.ts`） | 完了 | |
+| 3. DB の版 4 への移行と、新しいタスクの初期ステージ（`src/main/db.ts`・`issueImporter.ts`、`src/cli/run.ts`） | 完了 | |
+| 4. 画面とメニューバーの撤去（`src/renderer/`・`src/main/index.ts`・`src/shared/project.ts`） | 完了 | |
+| 5. README・CONTRIBUTING・同梱スキルの説明 | 完了 | |
+| 6. 単体テストの更新と追加 | 完了 | |
+| 7. ADR | 完了 | ADR-0069・ADR-0070・ADR-0071・ADR-0072・ADR-0073 を足し、ADR-0030・ADR-0046・ADR-0065・ADR-0066 を archive に移した。ADR-0007・ADR-0008・ADR-0023・ADR-0043・ADR-0045・ADR-0064 の一部と、ほかの ADR の参照を直した |
 | 8. #7・#8・#13 への申し送り | 未着手 | PR を作る前に、文面のユーザー承認を得て Issue に書く |
 
 ## 構成
@@ -83,7 +83,7 @@ design.md: `docs/backlog-and-block/design.md`
 - **インポートの初期ステージは純粋関数に出す:** 計算ステージを受け取って `backlog` か計算ステージの列を返す関数を `src/shared/task.ts` に置き、単体テストで確かめる。PR 一覧を取得できなかったリポジトリは、今と同じく計算せずに `backlog`・前回の計算ステージなしで作る
 - **版 1〜3 の段は変えない:** 新しい DB も版 1 → 2 → 3 → 4 の順に作る（ADR-0039）
 - **移行の順:** `stages` に `backlog` を足す → `tasks` の `stage` と `last_computed_stage` の `waiting` を `ready` に変える → `stages` の `waiting` を消す。移行中は外部キーの検査が止まっているので、`tasks` の更新を先に行う（版 3 の段と同じ）
-- **`last_computed_stage` も変える:** 前回の値が `ready` になるので、計算が「着手前」のタスクは「変わった」とみなされず、手で動かした列が上書きされない（ADR-0065）
+- **`last_computed_stage` も変える:** 前回の値が `ready` になるので、計算が「着手前」のタスクは「変わった」とみなされず、手で動かした列が上書きされない（ADR-0069）
 - **通知の抑止の呼び出しは変えない:** `tasksCreate` とインポートの後の `suppressReadyNotice` は、作った直後のタスクが「着手前」に無いので効果が無くなるが、害も無い（前回の集合は、次に成功した取得で作り直される）。`create` は CLI の `--stage ready` での作成でも使うので関数ごと残し、インポートの分（`linkSuppressKeys` に足す処理も含む）も挙動が変わらないので残す。事実と違うコメント（「着手可能」で作られる）だけ直す
 - **`Card.aliasKeys` は残す:** `onJump` を消すと使う側は無くなる（通知からのジャンプはタスクの key を使う）が、design.md の契約で無くす項目に入っていないので、このタスクでは残す
 - **インポートの取り直しは無くす:** 今の取り直しは、依存関係の項目を含むクエリが失敗したときに、その項目を外して試すためのもの。項目が無くなると同じクエリの繰り返しになる。取得に失敗したら、今の「取り直しも失敗したとき」と同じエラーにする。一時的なエラーを 2 回目で救えることは無くなる
@@ -94,6 +94,14 @@ design.md: `docs/backlog-and-block/design.md`
 - `npm run lint` のうち `lint:adr` は、ADR を更新する（実装状況の 7）まで失敗する。今は 3 件で、ブロッカーのテストを消すと、それを名指しする ADR-0030・ADR-0046 の分も増える。どれもメインが 7 で直すので、実装では ADR に触らず、テストも残さない
 - `npm run build` も中で `npm run lint` を呼ぶので、同じ理由で失敗する。それまでは `npm run typecheck`・ESLint（`node_modules/.bin/eslint`）・`node_modules/.bin/electron-vite build`・`npm run build:cli` を個別に実行して確かめる
 - 画面は、開発版を `--user-data-dir` で確認用のデータディレクトリに向けて起動して確かめる。普段使いの DB を移行しないため、`--user-data-dir` なしでは起動しない。CLI も必ず `--data-dir` を付ける
+
+### 検証の結果（2026-12-29）
+
+- `npm run build`（型チェック・ESLint・`lint:adr` を含む）と `npm test`（41 ファイル・510 件）が成功した
+- `npm run format:check` の警告は、このタスクの design.md・impl.md を除くと、どれも `main` で元から出ているファイル
+- 画面: 確認用のデータで開発版を起動し、GitHub で open の blocked by が設定された公開 Issue を紐づけて確かめた。列と編集ビューの選択肢が新しい 5 つの順で並ぶこと、画面で作ったタスクが「バックログ」に入り「着手前」へドラッグできること、紐づけたタスクが取得の後も「バックログ」に残り、矛盾の警告もブロッカーの表示も出ないこと、「着手 N」とツールチップが「着手前」の件数と一致することを確かめた
+- 通知: 「着手前」へドラッグした後に「今すぐ更新」しても、通知は出なかった（画面の撮影には通知が写らないため、ユーザーに見てもらった。「出てないかな」との回答）
+- 文書: README・CONTRIBUTING・同梱スキルに、ステージとしての「待機」「着手可能」と、GitHub の blocked by を使う説明は残っていない
 
 ## 既知の制約・未解決の疑問
 
@@ -127,3 +135,16 @@ impl.md の初版。10 件（うち仕様 0 件）。
 | 8 | 誤り | 構成 | エラーの一覧は `run.ts` にある | 直した | 対応済み |
 | 9 | 記述漏れ | 構成（`styles.css`） | `.dep-link:hover` が無い | 足した | 対応済み |
 | 10 | 記述漏れ | 構成（`CONTRIBUTING.md`） | 通知を確かめる手順が無くなる | 代わりの手順を足すと書いた | 対応済み |
+
+### レビュー第 4 回（2026-12-29、コード）
+
+実装・単体テスト・文書・ADR の差分。4 件（うち仕様 0 件、重さはすべて低）。どれも文言と ID だけなので、メインが直した。
+
+| # | 区分 | 箇所 | 指摘 | 対応 | 状態 |
+|---|---|---|---|---|---|
+| 1 | ADR | ADR-0068 のテスト欄 | 版 4 の移行の単体テストが載っていない | 足した | 対応済み |
+| 2 | ADR | ADR-0042・ADR-0068 のテスト欄と、版 4 の移行を確かめるテスト | 移行の失敗と新しい DB のテストに、ADR との対応が無い | ID のコメントとテスト欄を足した | 対応済み |
+| 3 | ADR | ADR-0069 の決定 | 「着手前」の定義が design.md の決定に無い | 定義の文を消した | 対応済み |
+| 4 | 命名 | `src/shared/task.test.ts` の `isConflict` | テスト名が中身と合わない | 名前を直した | 対応済み |
+
+- lint 化の候補: テストの直前に `// ADR-xxxx` があるのに、その active の ADR のテスト欄に該当の describe / it が無いものを `lint:adr` で検出する
