@@ -103,20 +103,18 @@ git push origin release/next
 - アプリ: `./node_modules/.bin/electron . --user-data-dir=<別のディレクトリ>`（`npm run dev` の代わり）
 - CLI: `npm run cli -- --data-dir <同じディレクトリ> ...`
 
-1. `npm test` と `npm run build` が通る（循環依存・ブロッカー closed・別リポジトリ・CLI・lint ルールのケースを含む）
-2. `npm run dev` で起動すると、メニューバーに「着手 N」が出る（N は着手可能の件数）
+1. `npm test` と `npm run build` が通る（ステージ計算・DB の移行・別リポジトリ・CLI・lint ルールのケースを含む）
+2. `npm run dev` で起動すると、メニューバーに「着手 N」が出る（N は「着手前」の件数）
    - メニューバーの項目をクリックすると最後に開いたウィンドウが開閉し、右クリックでプロジェクト一覧・「新しいプロジェクト…」・「今すぐ更新」・バージョン表示・アップデート操作・「終了」が出る
    - `Cmd+Shift+T`（`shortcut`）でウィンドウを呼び出せる
 3. 紐づけ: タスクを作り、カードの「編集」から開く編集モーダルで対象リポジトリの Issue を紐づける
-   - Issue だけのカードはボードに出ない。紐づけたタスクのカードに、Issue の番号（リンク）・担当者・ブロッカー・PR が載り、タスクのステージが計算ステージに応じて更新される
-4. 依存関係: 対象リポジトリで Issue A に「blocked by B」を設定する（Issue 画面の Relationships）。A・B それぞれのタスクを作って Issue を紐づけておく
-   - A のタスクが「待機」に入り、ブロッカー B の番号・タイトル・ステージが出る
-   - B のタスクのカードに「このIssueが待たせているタスク」欄と `#A` が出る
-   - ブロッカーの番号をクリックすると、B を紐づけたタスクのカードへスクロールしてハイライトする
-   - B を close すると、次のポーリング（または「今すぐ更新」）で A のタスクが「着手可能」に移り、デスクトップ通知が出る
-5. 循環: A と B を互いに blocked by にすると、両方のタスクのカードに循環依存の警告が出る
-6. マージ待ち: Issue を `Closes #n` で参照する PR を作ると、紐づけたタスクが「マージ待ち」に入り、ゴール・PR 番号・CI・レビュー・コンフリクトが出る
-7. リリース待ち: 6 の PR を編集モーダルでタスクにも紐づけてからマージする（Issue も closed になる）
+   - Issue だけのカードはボードに出ない。紐づけたタスクのカードに、Issue の番号（リンク）・担当者・PR が載り、タスクのステージが計算ステージに応じて更新される（「バックログ」のタスクは、計算ステージが「着手前」の間は移らない）
+4. バックログ: 「＋ タスク」で作ったタスクは「バックログ」に入る
+   - open の PR も作業中ラベルも無い Issue を紐づけても「バックログ」に残り、GitHub の状況と違うという警告は出ない
+   - 編集モーダルで「着手前」に移すと「着手 N」が 1 増える（通知は出ない）
+5. マージ待ち: Issue を `Closes #n` で参照する PR を作ると、紐づけたタスクが「マージ待ち」に入り、ゴール・PR 番号・CI・レビュー・コンフリクトが出る
+6. 通知: 「マージ待ち」のタスクの PR（5 の PR）をマージせずに close すると、次のポーリング（または「今すぐ更新」）でタスクが「着手前」に戻り、デスクトップ通知が出る
+7. リリース待ち: 6 で close した PR を reopen し、編集モーダルでタスクにも紐づけてからマージする（Issue も closed になる）
    - 次のポーリング（または「今すぐ更新」）でタスクが「リリース待ち」に移り、カードに「リリースしたら完了にしてください」と出る
    - カードを別の列へドラッグすると、文言が「完了にできます」に変わり、GitHub の状況と違うという警告が出る
 8. メモと関連リンク: タスクのカードの「編集」から開く編集モーダルで操作する
@@ -135,7 +133,7 @@ src/
     gh.ts           gh を execFile（シェルなし）で実行し、エラーを分類する
     ghParse.ts      gh の JSON を型ガードで検証して読む
     exec.ts         外部コマンド実行ヘルパー
-    fetcher.ts      Issue / PR / 依存関係の取得と、本文パースへのフォールバック
+    fetcher.ts      Issue / PR の取得
     config.ts       config.json の読み込みと検証（無いときは既定値）
     windows.ts      プロジェクトごとのウィンドウと作成画面、Dock の出し入れ
     appMenu.ts      アプリメニュー
@@ -156,8 +154,8 @@ src/
       env.d.ts
   shared/           型・純粋関数とテスト
     types.ts / ipc.ts
-    stage.ts        ステージ計算・循環依存検出（純粋関数）
-    parse.ts        Blocked by 本文パース・リポジトリ/参照パース・URL 判定
+    stage.ts        ステージ計算（純粋関数）
+    parse.ts        リポジトリ/参照パース・ゴールの抽出・URL 判定
     task.ts / taskOps.ts / taskUrl.ts
     project.ts / projectForm.ts
     version.ts
@@ -170,7 +168,7 @@ scripts/
   lint-rules.test.mjs
 ```
 
-- **ステージ計算**: `src/shared/stage.ts` の純粋関数で計算する。ブロッカーは GraphQL（`blockedBy` / `blocking`）で取得し、取得できない場合は本文の `Blocked by` 行パースへフォールバックする。紐づく PR は `closingIssuesReferences` で取得し、循環依存は Tarjan 法で検出する。マージ可能判定は CI が `SUCCESS` かつレビューが `APPROVED` かつ `MERGEABLE` のときだけ
+- **ステージ計算**: `src/shared/stage.ts` の純粋関数で計算する。計算ステージは PR・作業中ラベル・Issue の状態だけで決め、紐づく PR は `closingIssuesReferences` で取得する。「バックログ」は計算ステージには無い列で、「バックログ」のタスクは計算ステージが「着手前」の間は動かさない（`src/shared/task.ts`）。マージ可能判定は CI が `SUCCESS` かつレビューが `APPROVED` かつ `MERGEABLE` のときだけ
 - **CLI とアプリの連携**: CLI はローカル SQLite DB を直接読み書きする。アプリが起動中なら書き込み後に `reloadServer.ts` の Unix ドメインソケット経由でボードへ即時反映する。`.app` 同梱の `resources/cli/naniyaru` は `.app` 内の Electron バイナリを `ELECTRON_RUN_AS_NODE=1` で起動するためシステム Node.js に依存しない
 - **セキュリティ**: `contextIsolation: true` / `nodeIntegration: false` / `sandbox: true`。メインとレンダラーは preload 経由の IPC だけでやり取りし、IPC は送り元を検証する。外部リンクは `https:` だけを `shell.openExternal` で開き、ウィンドウ内の遷移と新規ウィンドウは拒否する
 - **gh の実行**: 引数はすべて定数か、検証済みの値を個別の要素として渡す。GraphQL の owner / name は `gh` の `{owner}` / `{repo}` プレースホルダを使い、値は `GH_REPO` 環境変数で渡す（文字列連結しない）
