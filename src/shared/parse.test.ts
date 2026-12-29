@@ -1,34 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  REPO_NAME_RE,
-  extractGoalSection,
-  isAllowedExternalUrl,
-  parseBlockedByLines,
-  splitLinks,
-} from './parse';
-
-describe('parseBlockedByLines', () => {
-  it('同一リポジトリと別リポジトリの参照を取り出す', () => {
-    const body = 'はじめに\nBlocked by #12, #15, other/lib#3\n終わり';
-    expect(parseBlockedByLines(body, 'me/app', 1)).toEqual([
-      { repo: 'me/app', number: 12 },
-      { repo: 'me/app', number: 15 },
-      { repo: 'other/lib', number: 3 },
-    ]);
-  });
-
-  it('大文字小文字・箇条書き・コロンを許容し、重複と自己参照を除く', () => {
-    const body = '- **blocked by:** #2 #2\n> BLOCKED BY #1 #4';
-    expect(parseBlockedByLines(body, 'me/app', 1)).toEqual([
-      { repo: 'me/app', number: 2 },
-      { repo: 'me/app', number: 4 },
-    ]);
-  });
-
-  it('行頭以外の "blocked by" は拾わない', () => {
-    expect(parseBlockedByLines('this is not blocked by #3', 'me/app', 1)).toEqual([]);
-  });
-});
+import { REPO_NAME_RE, extractGoalSection, isAllowedExternalUrl, splitLinks } from './parse';
 
 describe('extractGoalSection', () => {
   it('## ゴール から次の同レベル見出しまで', () => {

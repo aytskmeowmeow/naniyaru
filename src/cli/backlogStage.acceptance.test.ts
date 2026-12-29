@@ -44,6 +44,7 @@ async function expectInvalidStage(argv: string[]): Promise<void> {
 }
 
 describe('バックログのステージ: CLI（受け入れ）', () => {
+  // ADR-0073
   it('AC-8 (b)(c): --stage なしは「バックログ」、--stage ready は「着手前」で作る', async () => {
     await ok(['project', 'create', 'P1']);
     expect(await ok(['task', 'create', 'x', '--project', 'P1'])).toMatchObject({
@@ -54,6 +55,7 @@ describe('バックログのステージ: CLI（受け入れ）', () => {
     });
   });
 
+  // ADR-0069
   it('AC-11: backlog を指定でき、waiting は不正なステージになる', async () => {
     await ok(['project', 'create', 'P1']);
     await ok(['task', 'create', 'one', '--project', 'P1', '--stage', 'ready']);

@@ -1,10 +1,8 @@
-import { parseBlockedByLines, REPO_NAME_RE } from '../shared/parse';
+import { REPO_NAME_RE } from '../shared/parse';
 import type { GhErrorKind } from './gh';
 import { isPrReady } from '../shared/stage';
 import type {
   CiState,
-  DepRef,
-  DepSource,
   IssueData,
   IssueRef,
   IssueState,
@@ -160,47 +158,6 @@ export function parsePrList(json: unknown, repo: string): PrData[] | null {
   return out;
 }
 
-export interface IssueDeps {
-  blockedBy: DepRef[];
-  blocking: DepRef[];
-}
-
-function depNode(v: unknown): DepRef | null {
-  if (!isRecord(v)) return null;
-  const number = num(v, 'number');
-  const repo = str(rec(v, 'repository'), 'nameWithOwner');
-  if (number === null || !REPO_NAME_RE.test(repo)) return null;
-  return { repo, number, title: str(v, 'title') || null, state: toState(str(v, 'state')) };
-}
-
-function depNodes(issue: Rec, field: string): DepRef[] {
-  return arr(rec(issue, field), 'nodes')
-    .map(depNode)
-    .filter((d): d is DepRef => d !== null);
-}
-
-export interface DepsResult {
-  deps: Map<number, IssueDeps>;
-  hasNextPage: boolean;
-}
-
-/** GraphQL の依存関係クエリ結果。形が想定と違えば null（フォールバックへ） */
-export function parseDepsQuery(json: unknown): DepsResult | null {
-  if (!isRecord(json)) return null;
-  if (arr(json, 'errors').length > 0) return null;
-  const issues = rec(rec(rec(json, 'data'), 'repository'), 'issues');
-  const nodes = issues['nodes'];
-  if (!Array.isArray(nodes)) return null;
-  const deps = new Map<number, IssueDeps>();
-  for (const n of nodes) {
-    if (!isRecord(n)) continue;
-    const number = num(n, 'number');
-    if (number === null) continue;
-    deps.set(number, { blockedBy: depNodes(n, 'blockedBy'), blocking: depNodes(n, 'blocking') });
-  }
-  return { deps, hasNextPage: rec(issues, 'pageInfo')['hasNextPage'] === true };
-}
-
 /** GraphQL 応答に errors 配列があれば先頭のメッセージを返す */
 export function extractGraphqlError(json: unknown): string | null {
   if (!isRecord(json)) return null;
@@ -229,11 +186,7 @@ export interface OpenIssuesPage {
 }
 
 /** GraphQL のページネーション付き open Issue クエリ応答を解釈する */
-export function parseOpenIssuesPage(
-  json: unknown,
-  repo: string,
-  depSource: DepSource,
-): OpenIssuesPage | null {
+export function parseOpenIssuesPage(json: unknown, repo: string): OpenIssuesPage | null {
   if (!isRecord(json)) return null;
   if (arr(json, 'errors').length > 0) return null;
   const data = rec(json, 'data');
@@ -263,15 +216,6 @@ export function parseOpenIssuesPage(
     const assignees = arr(rec(n, 'assignees'), 'nodes')
       .filter(isRecord)
       .map((a) => str(a, 'login'));
-    const blockedBy: DepRef[] =
-      depSource === 'github'
-        ? depNodes(n, 'blockedBy')
-        : parseBlockedByLines(body, repo, number).map((r) => ({
-            ...r,
-            title: null,
-            state: null,
-          }));
-    const blocking: DepRef[] = depSource === 'github' ? depNodes(n, 'blocking') : [];
     issues.push({
       repo,
       number,
@@ -281,9 +225,6 @@ export function parseOpenIssuesPage(
       state: 'OPEN',
       labels,
       assignees,
-      blockedBy,
-      blocking,
-      depSource,
     });
   }
 

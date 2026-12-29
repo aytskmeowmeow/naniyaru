@@ -110,7 +110,7 @@ function openIssue(card: ComputedIssue): Partial<TaskStageInput> {
 }
 
 describe('リリース待ちのステージ（受け入れ）', () => {
-  // ADR-0065
+  // ADR-0069
   it('AC-1: ステージは 5 つで、決めた順と表示名になっている', () => {
     expect(STAGES.map((s) => [s, STAGE_LABEL[s]])).toEqual([
       ['backlog', 'バックログ'],
@@ -122,7 +122,7 @@ describe('リリース待ちのステージ（受け入れ）', () => {
     expect(Object.keys(STAGE_LABEL)).toHaveLength(5);
   });
 
-  // ADR-0066
+  // ADR-0070
   it('AC-2: PR が merged で Issue が closed または無いときだけ「リリース待ち」になる', () => {
     const cases: [string, Partial<TaskStageInput>, string | null][] = [
       ['(a) merged・closed', { ...CLOSED_ISSUE, ...MERGED_PR }, 'releaseWait'],
@@ -158,7 +158,7 @@ describe('リリース待ちのステージ（受け入れ）', () => {
     );
   });
 
-  // ADR-0065
+  // ADR-0069
   it('AC-3: 計算ステージが変わったときだけ「リリース待ち」に移り、手動で戻すと矛盾になる', () => {
     const computed = computeTaskStage(stageInput({ ...CLOSED_ISSUE, ...MERGED_PR }));
     expect(computed).toBe('releaseWait');
@@ -180,7 +180,7 @@ describe('リリース待ちのステージ（受け入れ）', () => {
     expect(isConflict('releaseWait', computed)).toBe(false);
   });
 
-  // ADR-0066
+  // ADR-0070
   it('AC-4: 担当者がいても、計算ステージはラベルだけで決まる', () => {
     const cases: [Partial<IssueData>, string][] = [
       [{ assignees: ['bob'] }, 'ready'],
@@ -193,7 +193,7 @@ describe('リリース待ちのステージ（受け入れ）', () => {
     }
   });
 
-  // ADR-0066
+  // ADR-0070
   it('AC-5: 担当者のいるタスクも「着手 N」と通知の対象になる', () => {
     const issueCard = computeIssue1({ assignees: ['bob'] });
     const computed = computeTaskStage(stageInput(openIssue(issueCard)));

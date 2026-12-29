@@ -43,7 +43,7 @@ async function expectInvalidStage(argv: string[]): Promise<void> {
   for (const s of STAGE_NAMES) expect(res.stderr).toContain(s);
 }
 
-// ADR-0065
+// ADR-0069
 describe('リリース待ちのステージ: CLI（受け入れ）', () => {
   it('AC-9: releaseWait を指定でき、assigned は不正なステージになる', async () => {
     await ok(['project', 'create', 'P1']);

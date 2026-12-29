@@ -64,13 +64,13 @@ export function selectBoardComputed(
   return next;
 }
 
-/** 通知を抑止する（前回の「着手可能」集合へ足す）操作 */
+/** 通知を抑止する（前回の「着手前」集合へ足す）操作 */
 export type ReadyNoticeOp =
   | { kind: 'create'; id: number }
   | { kind: 'setStage'; id: number; stage: Stage }
   | { kind: 'import'; ids: number[] };
 
-/** 自分の操作で「着手可能」になりうるカードの key のうち、通知しないものを返す（作成 / 手動で着手可能へ / インポート） */
+/** 自分の操作で「着手前」に入りうるカードの key のうち、通知しないものを返す（作成 / 手動で着手前へ / インポート） */
 export function readyKeysToSuppress(op: ReadyNoticeOp): IssueKey[] {
   switch (op.kind) {
     case 'create':

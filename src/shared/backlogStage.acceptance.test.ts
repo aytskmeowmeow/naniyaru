@@ -124,6 +124,7 @@ function taskRecord(id: number, stage: Stage): TaskRecord {
 }
 
 describe('バックログと着手前のステージ（受け入れ）', () => {
+  // ADR-0069
   it('AC-1: ステージは 5 つで、決めた順と表示名になっている', () => {
     expect(STAGES.map((s) => [s, STAGE_LABEL[s]])).toEqual([
       ['backlog', 'バックログ'],
@@ -135,6 +136,7 @@ describe('バックログと着手前のステージ（受け入れ）', () => {
     expect(Object.keys(STAGE_LABEL)).toHaveLength(5);
   });
 
+  // ADR-0070
   it('AC-2: 計算ステージは PR・作業中ラベル・Issue の状態で決まる', () => {
     const cases: [string, Partial<TaskStageInput>, ComputedStage][] = [
       ['(a) PR・ラベルなし', openIssue(), 'ready'],
@@ -158,6 +160,7 @@ describe('バックログと着手前のステージ（受け入れ）', () => {
     );
   });
 
+  // ADR-0007, ADR-0069
   it('AC-4: バックログのタスクは「着手前」では動かず、その先に進んだときだけ移る', () => {
     interface Case {
       name: string;
@@ -246,6 +249,7 @@ describe('バックログと着手前のステージ（受け入れ）', () => {
     );
   });
 
+  // ADR-0069
   it('AC-5: ほかの列は、計算ステージが「着手前」に変わったら移り、手動で動かした間は残る', () => {
     expect(reconcileStage({ stage: 'mergeWait', lastComputedStage: 'mergeWait' }, 'ready')).toEqual(
       { stage: 'ready', lastComputedStage: 'ready', changed: true },
@@ -259,6 +263,7 @@ describe('バックログと着手前のステージ（受け入れ）', () => {
     expect(isConflict('inProgress', 'ready')).toBe(true);
   });
 
+  // ADR-0023, ADR-0045
   it('AC-6: 「着手 N」と通知の対象は「着手前」のカードだけ', () => {
     const stages: Stage[] = ['backlog', 'ready', 'inProgress', 'mergeWait', 'releaseWait'];
     const cards: Card[] = buildBoard({
@@ -273,6 +278,7 @@ describe('バックログと着手前のステージ（受け入れ）', () => {
     expect(newlyReady(new Set(), cards).map((c) => c.key)).toEqual(['task:2']);
   });
 
+  // ADR-0071
   it('AC-7: 「着手 !」は取得の失敗と全体のエラーだけで出る', () => {
     expect(shouldShowProjectsTrayAlert([{ fetchFailed: false }, { fetchFailed: false }], 0)).toBe(
       false,

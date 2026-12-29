@@ -130,6 +130,7 @@ function expectNoBlockerQueries(): void {
   }
 }
 
+// ADR-0070, ADR-0072
 describe('GitHub のブロッカーを使わない（受け入れ）', () => {
   it('AC-3: 取得しても、計算ステージ・カード・エラーにブロッカーが出てこない', async () => {
     setupGh();
@@ -255,6 +256,7 @@ async function importedStages(
   }
 }
 
+// ADR-0073
 describe('新しいタスクの初期ステージ（受け入れ）', () => {
   it('AC-8 (a): 新しいタスクは「バックログ」で作られる', () => {
     const { db, tasks, projectId } = openFixture();
@@ -496,6 +498,7 @@ const V2_SEEDS: readonly TaskSeed[] = [
   ['mergeWait', 'mergeWait', false],
 ];
 
+// ADR-0069
 describe('「待機」を無くす DB の移行（受け入れ）', () => {
   it.each([
     { name: '(a) 版 3', version: 3 as const, stages: V3_STAGES, seeds: V3_SEEDS },
@@ -529,6 +532,7 @@ describe('「待機」を無くす DB の移行（受け入れ）', () => {
     },
   );
 
+  // ADR-0068
   it('AC-10 (a): 新しい DB は版 4 で作られ、ステージは新しい 5 つになる', () => {
     const db = openDatabase(dir);
     try {
@@ -539,6 +543,7 @@ describe('「待機」を無くす DB の移行（受け入れ）', () => {
     }
   });
 
+  // ADR-0042
   it('AC-10 (b): 移行の最後で失敗したら、版 3 のまま何も変わらない', () => {
     createOldDb(
       3,

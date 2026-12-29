@@ -197,7 +197,7 @@ function taskRow(
 }
 
 describe('リリース待ちのステージ: DB とインポート（受け入れ）', () => {
-  // ADR-0066
+  // ADR-0070
   it('AC-4: 担当者のいる Issue も、担当者のいない Issue と同じく「バックログ」で作られる', async () => {
     const db = openDatabase(dir);
     try {
@@ -236,7 +236,7 @@ describe('リリース待ちのステージ: DB とインポート（受け入�
     }
   });
 
-  // ADR-0065, ADR-0068
+  // ADR-0068, ADR-0069
   it('AC-7: 版 2 の DB の assigned が ready に移り、ほかのデータは変わらない', () => {
     createV2();
     const expected = {

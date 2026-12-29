@@ -8,16 +8,6 @@ export interface IssueRef {
   number: number;
 }
 
-/** 依存関係の相手側（GitHub の blockedBy / blocking ノード、または本文パース結果） */
-export interface DepRef extends IssueRef {
-  title: string | null;
-  /** 不明（本文パースで取得できなかった）なら null */
-  state: IssueState | null;
-}
-
-/** 依存関係の取得元 */
-export type DepSource = 'github' | 'body';
-
 export interface IssueData {
   repo: string;
   number: number;
@@ -27,9 +17,6 @@ export interface IssueData {
   state: IssueState;
   labels: string[];
   assignees: string[];
-  blockedBy: DepRef[];
-  blocking: DepRef[];
-  depSource: DepSource;
 }
 
 export type CiState = 'SUCCESS' | 'FAILURE' | 'PENDING' | 'NONE';
@@ -47,10 +34,10 @@ export interface PrData {
   mergeable: MergeableState;
 }
 
-export type Stage = 'waiting' | 'ready' | 'inProgress' | 'mergeWait' | 'releaseWait';
+export type Stage = 'backlog' | 'ready' | 'inProgress' | 'mergeWait' | 'releaseWait';
 
 export const STAGES: readonly Stage[] = [
-  'waiting',
+  'backlog',
   'ready',
   'inProgress',
   'mergeWait',
@@ -58,27 +45,12 @@ export const STAGES: readonly Stage[] = [
 ];
 
 export const STAGE_LABEL: Record<Stage, string> = {
-  waiting: '待機',
-  ready: '着手可能',
+  backlog: 'バックログ',
+  ready: '着手前',
   inProgress: '作業中',
   mergeWait: 'マージ待ち',
   releaseWait: 'リリース待ち',
 };
-
-/**
- * ブロッカーの現在位置。ボード上ならそのステージ、ボード外なら closed / external / offBoard。
- * 'external' は取得結果に無い open の Issue（open 100 件の上限で漏れたものを含む）、
- * 'offBoard' はそのうちプロジェクトのリポジトリに無いもの（markOffBoardBlockers が付け替える）
- */
-export type BlockerPlace = Stage | 'closed' | 'external' | 'offBoard' | 'unknown';
-
-export interface BlockerView {
-  key: IssueKey;
-  repo: string;
-  number: number;
-  title: string | null;
-  place: BlockerPlace;
-}
 
 export interface PrView {
   repo: string;
@@ -146,20 +118,13 @@ export interface ComputedIssue {
   number: number;
   title: string;
   url: string;
-  /** 依存関係と状態から計算したステージ */
+  /** PR・作業中ラベルから計算したステージ */
   stage: Stage;
   labels: string[];
   assignees: string[];
-  /** 未完了のブロッカー */
-  openBlockers: BlockerView[];
-  /** このIssueが待たせている未完了のIssue */
-  blocking: BlockerView[];
   prs: PrView[];
   /** 本文の「## ゴール」セクション */
   goal: string | null;
-  /** 循環依存に含まれる */
-  inCycle: boolean;
-  depSource: DepSource;
 }
 
 /** ボードのカード。タスク 1 件につき 1 枚 */
@@ -177,16 +142,9 @@ export interface Card {
   stage: Stage;
   labels: string[];
   assignees: string[];
-  /** 未完了のブロッカー */
-  openBlockers: BlockerView[];
-  /** このIssueが待たせている未完了のIssue */
-  blocking: BlockerView[];
   prs: PrView[];
   /** 本文の「## ゴール」セクション */
   goal: string | null;
-  /** 循環依存に含まれる */
-  inCycle: boolean;
-  depSource: DepSource;
 }
 
 export interface RepoError {

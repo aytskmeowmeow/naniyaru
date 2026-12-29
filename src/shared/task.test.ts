@@ -3,6 +3,7 @@ import {
   buildBoard,
   completionNotice,
   computeTaskStage,
+  importInitialStage,
   isCardMergeable,
   isCompletable,
   isConflict,
@@ -16,7 +17,6 @@ import {
   type TaskStageInput,
 } from './task';
 import type {
-  BlockerView,
   ComputedIssue,
   IssueRef,
   LinkedIssueView,
@@ -70,12 +70,8 @@ function issueCard(number: number, over: Partial<ComputedIssue> = {}): ComputedI
     stage: 'ready',
     labels: [],
     assignees: [],
-    openBlockers: [],
-    blocking: [],
     prs: [],
     goal: null,
-    inCycle: false,
-    depSource: 'github',
     ...over,
   };
 }
@@ -106,14 +102,6 @@ function stageInput(over: Partial<TaskStageInput> = {}): TaskStageInput {
     ...over,
   };
 }
-
-const blocker = (number: number): BlockerView => ({
-  key: `${REPO}#${number}`,
-  repo: REPO,
-  number,
-  title: `b ${number}`,
-  place: 'ready',
-});
 
 // ADR-0004
 describe('validateLinkInput', () => {
@@ -160,13 +148,13 @@ describe('validateLinkInput', () => {
   });
 });
 
-// ADR-0066
+// ADR-0070
 describe('computeTaskStage', () => {
   it('Issue も PR もなければ null（計算ステージなし）', () => {
     expect(computeTaskStage(stageInput())).toBeNull();
   });
 
-  it('open の Issue（ブロッカーなし）は担当者がいても着手可能、作業中ラベルがあれば作業中', () => {
+  it('open の Issue は担当者がいても着手前、作業中ラベルがあれば作業中', () => {
     const base = { issue: ref(1), linkedIssue: linkedIssue(1) };
     expect(computeTaskStage(stageInput({ ...base, issueCard: issueCard(1) }))).toBe('ready');
     expect(
@@ -179,18 +167,16 @@ describe('computeTaskStage', () => {
     ).toBe('inProgress');
   });
 
-  it('未完了のブロッカーがあれば待機（紐づけ PR が open でも）', () => {
+  it('open の Issue を closing 参照する open の PR があればマージ待ち（作業中ラベルより優先）', () => {
     expect(
       computeTaskStage(
         stageInput({
           issue: ref(1),
-          pr: ref(9),
           linkedIssue: linkedIssue(1),
-          linkedPr: linkedPr(9),
-          issueCard: issueCard(1, { openBlockers: [blocker(2)] }),
+          issueCard: issueCard(1, { labels: ['in progress'], prs: [prView(9)] }),
         }),
       ),
-    ).toBe('waiting');
+    ).toBe('mergeWait');
   });
 
   it('紐づけ PR が open なら Issue を closing 参照していなくてもマージ待ち', () => {
@@ -322,13 +308,13 @@ describe('completionNotice', () => {
   });
 });
 
-// ADR-0065
+// ADR-0069
 describe('reconcileStage', () => {
   // ADR-0008
   it('unknown なら何も変えない', () => {
-    expect(reconcileStage({ stage: 'ready', lastComputedStage: 'waiting' }, 'unknown')).toEqual({
+    expect(reconcileStage({ stage: 'ready', lastComputedStage: 'mergeWait' }, 'unknown')).toEqual({
       stage: 'ready',
-      lastComputedStage: 'waiting',
+      lastComputedStage: 'mergeWait',
       changed: false,
     });
   });
@@ -342,11 +328,13 @@ describe('reconcileStage', () => {
   });
 
   it('計算ステージが変わったら保存済みステージを上書きする', () => {
-    expect(reconcileStage({ stage: 'waiting', lastComputedStage: 'waiting' }, 'ready')).toEqual({
-      stage: 'ready',
-      lastComputedStage: 'ready',
-      changed: true,
-    });
+    expect(reconcileStage({ stage: 'mergeWait', lastComputedStage: 'mergeWait' }, 'ready')).toEqual(
+      {
+        stage: 'ready',
+        lastComputedStage: 'ready',
+        changed: true,
+      },
+    );
   });
 
   it('なし → あり（紐づけて計算ステージができた）も変わったとみなす', () => {
@@ -368,6 +356,42 @@ describe('reconcileStage', () => {
   it('なし → なしは何もしない', () => {
     expect(reconcileStage({ stage: 'ready', lastComputedStage: null }, null).changed).toBe(false);
   });
+
+  it('バックログは、計算が着手前に変わっても動かさず last だけ更新する', () => {
+    for (const lastComputedStage of [null, 'mergeWait', 'inProgress'] as const) {
+      expect(reconcileStage({ stage: 'backlog', lastComputedStage }, 'ready')).toEqual({
+        stage: 'backlog',
+        lastComputedStage: 'ready',
+        changed: true,
+      });
+    }
+  });
+
+  it('バックログで計算が着手前のままなら何もしない', () => {
+    expect(reconcileStage({ stage: 'backlog', lastComputedStage: 'ready' }, 'ready').changed).toBe(
+      false,
+    );
+  });
+
+  it('バックログは、作業中・マージ待ち・リリース待ちに変わったら移す', () => {
+    for (const computed of ['inProgress', 'mergeWait', 'releaseWait'] as const) {
+      expect(reconcileStage({ stage: 'backlog', lastComputedStage: 'ready' }, computed)).toEqual({
+        stage: computed,
+        lastComputedStage: computed,
+        changed: true,
+      });
+    }
+  });
+
+  it('バックログでも unknown は何もせず、計算ステージなしは last だけ更新する', () => {
+    const task = { stage: 'backlog', lastComputedStage: 'ready' } as const;
+    expect(reconcileStage(task, 'unknown').changed).toBe(false);
+    expect(reconcileStage(task, null)).toEqual({
+      stage: 'backlog',
+      lastComputedStage: null,
+      changed: true,
+    });
+  });
 });
 
 // ADR-0007
@@ -381,6 +405,31 @@ describe('isConflict', () => {
   it('計算ステージなし・unknown は矛盾でない', () => {
     expect(isConflict('ready', null)).toBe(false);
     expect(isConflict('ready', 'unknown')).toBe(false);
+    expect(isConflict('backlog', null)).toBe(false);
+    expect(isConflict('backlog', 'unknown')).toBe(false);
+  });
+  it('バックログは、計算が着手前なら矛盾でなく、ほかは矛盾', () => {
+    expect(isConflict('backlog', 'ready')).toBe(false);
+    expect(isConflict('backlog', 'inProgress')).toBe(true);
+    expect(isConflict('backlog', 'mergeWait')).toBe(true);
+    expect(isConflict('backlog', 'releaseWait')).toBe(true);
+  });
+  it('バックログ以外の列は、計算ステージと違えば矛盾', () => {
+    expect(isConflict('ready', 'mergeWait')).toBe(true);
+    expect(isConflict('mergeWait', 'ready')).toBe(true);
+  });
+});
+
+// ADR-0073
+describe('importInitialStage', () => {
+  it('着手前・計算できないときはバックログ', () => {
+    expect(importInitialStage('ready')).toBe('backlog');
+    expect(importInitialStage(null)).toBe('backlog');
+    expect(importInitialStage('unknown')).toBe('backlog');
+  });
+  it('作業中・マージ待ちはその列', () => {
+    expect(importInitialStage('inProgress')).toBe('inProgress');
+    expect(importInitialStage('mergeWait')).toBe('mergeWait');
   });
 });
 
@@ -503,7 +552,7 @@ describe('stageOf', () => {
   });
 });
 
-// ADR-0065
+// ADR-0069
 describe('isStage', () => {
   it('5 値だけ true', () => {
     expect(isStage('mergeWait')).toBe(true);
@@ -514,7 +563,7 @@ describe('isStage', () => {
 
 // ADR-0034
 describe('stageMismatchMessage', () => {
-  const code = ['waiting', 'ready', 'inProgress', 'mergeWait', 'releaseWait'];
+  const code = ['backlog', 'ready', 'inProgress', 'mergeWait', 'releaseWait'];
 
   it('一致なら null（並びが違っても一致）', () => {
     expect(stageMismatchMessage(code, code)).toBeNull();
@@ -522,7 +571,7 @@ describe('stageMismatchMessage', () => {
   });
 
   it('DB に足りないとき、DB に無い値を出す', () => {
-    const msg = stageMismatchMessage(code, ['waiting', 'ready', 'inProgress', 'mergeWait']);
+    const msg = stageMismatchMessage(code, ['backlog', 'ready', 'inProgress', 'mergeWait']);
     expect(msg).toBe('DB のステージ一覧がアプリと一致しません\nDB に無い: releaseWait');
   });
 
@@ -532,7 +581,7 @@ describe('stageMismatchMessage', () => {
   });
 
   it('両方あるとき、2 行とも出す', () => {
-    const msg = stageMismatchMessage(code, ['waiting', 'ready', 'inProgress', 'mergeWait', 'old']);
+    const msg = stageMismatchMessage(code, ['backlog', 'ready', 'inProgress', 'mergeWait', 'old']);
     expect(msg).toBe(
       'DB のステージ一覧がアプリと一致しません\nDB に無い: releaseWait\nアプリに無い: old',
     );
@@ -562,23 +611,20 @@ describe('buildBoard', () => {
   });
 
   // ADR-0007
-  it('Issue を紐づけたタスクのカードに、Issue の情報（ラベル・担当者・ブロッカー・PR・ゴール・循環・依存の取得元）と aliasKeys が載る', () => {
+  it('Issue を紐づけたタスクのカードに、Issue の情報（ラベル・担当者・PR・ゴール）と aliasKeys が載る', () => {
     const issue = issueCard(1, {
       labels: ['bug'],
       assignees: ['me'],
-      openBlockers: [blocker(2)],
       prs: [prView(10)],
       goal: 'goal',
-      inCycle: true,
-      depSource: 'body',
-      stage: 'waiting',
+      stage: 'mergeWait',
     });
     const cards = buildBoard({
       issues: [issue],
       tasks: [task(7, { issue: ref(1), stage: 'inProgress', title: 'my task' })],
       ...emptyMaps,
       linkedIssues: new Map([[`${REPO}#1`, linkedIssue(1)]]),
-      computed: new Map([[7, 'waiting']]),
+      computed: new Map([[7, 'mergeWait']]),
     });
     expect(cards).toHaveLength(1);
     expect(cards[0]).toMatchObject({
@@ -591,13 +637,10 @@ describe('buildBoard', () => {
       labels: ['bug'],
       assignees: ['me'],
       goal: 'goal',
-      inCycle: true,
-      depSource: 'body',
     });
-    expect(cards[0]?.openBlockers).toHaveLength(1);
     expect(cards[0]?.prs.map((p) => p.number)).toEqual([10]);
     expect(cards[0]?.task.conflict).toBe(true);
-    expect(cards[0]?.task.computedStage).toBe('waiting');
+    expect(cards[0]?.task.computedStage).toBe('mergeWait');
   });
 
   it('タスクになっていない Issue はカードにならない', () => {
@@ -634,7 +677,6 @@ describe('buildBoard', () => {
     expect(t?.task.unknown).toBe(true);
     expect(t?.aliasKeys).toEqual([]);
     expect(t?.labels).toEqual([]);
-    expect(t?.openBlockers).toEqual([]);
     expect(t?.url).toBe(`https://github.com/${REPO}/issues/99`);
   });
 
@@ -660,43 +702,6 @@ describe('buildBoard', () => {
     });
     expect(cards[0]?.prs.map((p) => p.number)).toEqual([10]);
     expect(cards[0]?.task.pr?.number).toBe(9);
-  });
-
-  it('紐づけた Issue を他のタスクのブロッカーとして出すときの現在位置はタスクのステージ', () => {
-    const blockerIssue = issueCard(1);
-    const blocked = issueCard(2, {
-      openBlockers: [{ ...blocker(1), place: 'ready' }],
-      stage: 'waiting',
-    });
-    const cards = buildBoard({
-      issues: [blockerIssue, blocked],
-      tasks: [
-        task(1, { issue: ref(1), stage: 'inProgress' }),
-        task(2, { issue: ref(2), stage: 'waiting' }),
-      ],
-      ...emptyMaps,
-      computed: new Map([
-        [1, 'ready'],
-        [2, 'waiting'],
-      ]),
-    });
-    const b = cards.find((c) => c.number === 2);
-    expect(b?.openBlockers[0]?.place).toBe('inProgress');
-  });
-
-  it('タスクになっていない Issue がブロッカーのときの現在位置は、その Issue の計算ステージのまま', () => {
-    const blocked = issueCard(2, {
-      openBlockers: [{ ...blocker(1), place: 'ready' }],
-      stage: 'waiting',
-    });
-    const cards = buildBoard({
-      issues: [issueCard(1), blocked],
-      tasks: [task(2, { issue: ref(2), stage: 'waiting' })],
-      ...emptyMaps,
-      computed: new Map([[2, 'waiting']]),
-    });
-    expect(cards).toHaveLength(1);
-    expect(cards[0]?.openBlockers[0]?.place).toBe('ready');
   });
 
   // ADR-0067
@@ -726,18 +731,18 @@ describe('buildBoard', () => {
         task(2, { issue: ref(2) }),
         task(3, { issue: ref(9) }),
         task(4, { issue: ref(1, 'me/aaa') }),
-        task(5, { issue: ref(8), stage: 'waiting' }),
+        task(5, { issue: ref(8), stage: 'backlog' }),
         task(20),
         task(10),
-        task(11, { stage: 'waiting' }),
+        task(11, { stage: 'backlog' }),
       ],
       ...emptyMaps,
       computed: new Map(),
     });
     const order = cards.map((c) => c.key);
-    // 待機が先。その中では Issue のあるタスクの後ろに Issue のないタスク
+    // バックログが先。その中では Issue のあるタスクの後ろに Issue のないタスク
     expect(order.slice(0, 2)).toEqual(['task:5', 'task:11']);
-    // 着手可能の中: マージ可能 → リポジトリ → 番号 → Issue のないタスク（id 順）
+    // 着手前の中: マージ可能 → リポジトリ → 番号 → Issue のないタスク（id 順）
     expect(order.slice(2)).toEqual(['task:3', 'task:4', 'task:2', 'task:1', 'task:10', 'task:20']);
   });
 

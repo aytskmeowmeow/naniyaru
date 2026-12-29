@@ -4,7 +4,7 @@
 - 決定日: 2026-12-20
 - 出典: docs/db-review「移行が失敗したときの見せ方」（U12）、docs/tasks-only-board D10（design.md の決定事項）
 - 置き換え元: なし
-- テスト: 未作成（一部）。既存: `src/main/db.test.ts` の `describe('移行の失敗（ADR-0042）')`（段の途中で失敗すると、例外になり、DB が失敗した段の前の版のまま残り、その段で先に作ったテーブルも残らない（部分的に反映されない））、`src/main/releaseWaitStage.acceptance.test.ts` の `it('AC-8 (b): 移行の最後で失敗したら、版 2 のまま何も変わらない')`。未作成: ダイアログに「DB の更新に失敗しました」と原因のメッセージが出て、OK でアプリが終了する（`src/main/index.ts` の起動処理）ことを確かめるテスト
+- テスト: 未作成（一部）。既存: `src/main/db.test.ts` の `describe('移行の失敗（ADR-0042）')`（段の途中で失敗すると、例外になり、DB が失敗した段の前の版のまま残り、その段で先に作ったテーブルも残らない（部分的に反映されない））、`src/main/releaseWaitStage.acceptance.test.ts` の `it('AC-8 (b): 移行の最後で失敗したら、版 2 のまま何も変わらない')`、`src/main/backlogStage.acceptance.test.ts` の `it('AC-10 (b): 移行の最後で失敗したら、版 3 のまま何も変わらない')`。未作成: ダイアログに「DB の更新に失敗しました」と原因のメッセージが出て、OK でアプリが終了する（`src/main/index.ts` の起動処理）ことを確かめるテスト
 
 ## 決定
 
