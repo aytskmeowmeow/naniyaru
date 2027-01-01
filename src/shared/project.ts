@@ -148,10 +148,16 @@ export function findRepoOwner<T extends { repos: readonly string[] }>(
   return projects.find((p) => p.repos.some((r) => repoKey(r) === key)) ?? null;
 }
 
-/** 全プロジェクトの「着手前」の合計 */
-export function sumReady(snapshots: readonly { cards: readonly Pick<Card, 'stage'>[] }[]): number {
+/** 全プロジェクトの「着手前」の合計。ブロック中のカードは数えない */
+export function sumReady(
+  snapshots: readonly {
+    cards: readonly (Pick<Card, 'stage'> & Partial<Pick<Card, 'blocked'>>)[];
+  }[],
+): number {
   let n = 0;
-  for (const s of snapshots) n += s.cards.filter((c) => c.stage === 'ready').length;
+  for (const s of snapshots) {
+    n += s.cards.filter((c) => c.stage === 'ready' && c.blocked !== true).length;
+  }
   return n;
 }
 

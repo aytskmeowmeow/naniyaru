@@ -10,6 +10,7 @@ import type {
   ProjectOpResult,
   ProjectView,
   Stage,
+  TaskDependency,
   WindowContext,
 } from '../shared/types';
 
@@ -59,6 +60,15 @@ const api: NaniyaruApi = {
   },
   removeTaskUrl(id: number, urlId: number): Promise<LinkResult> {
     return ipcRenderer.invoke(IPC.tasksRemoveUrl, id, urlId);
+  },
+  addTaskDependency(id: number, dependsOnId: number): Promise<LinkResult> {
+    return ipcRenderer.invoke(IPC.tasksAddDependency, id, dependsOnId);
+  },
+  removeTaskDependency(id: number, dependsOnId: number): Promise<LinkResult> {
+    return ipcRenderer.invoke(IPC.tasksRemoveDependency, id, dependsOnId);
+  },
+  listDependencyCandidates(): Promise<TaskDependency[]> {
+    return ipcRenderer.invoke(IPC.tasksListDependencyCandidates);
   },
   completeTask(id: number): Promise<void> {
     return ipcRenderer.invoke(IPC.tasksComplete, id);

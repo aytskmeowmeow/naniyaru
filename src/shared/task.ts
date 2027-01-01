@@ -1,3 +1,4 @@
+import { isBlocked } from './dependency';
 import { issueKey, parseGithubRef, REPO_NAME_RE } from './parse';
 import { decideStage } from './stage';
 import type {
@@ -8,6 +9,7 @@ import type {
   LinkedIssueView,
   LinkedPrView,
   Stage,
+  TaskDependency,
   TaskUrlRecord,
   TaskView,
 } from './types';
@@ -283,6 +285,8 @@ export interface BuildBoardInput {
   linkedPrs: ReadonlyMap<IssueKey, LinkedPrView>;
   /** タスク id ごとの計算ステージ。無ければ 'unknown' 扱い */
   computed: ReadonlyMap<number, ComputedStage>;
+  /** タスクの id ごとの相手。省いたときと、無いタスクは相手なし */
+  dependencies?: ReadonlyMap<number, readonly TaskDependency[]>;
 }
 
 function stageOrder(s: Stage): number {
@@ -306,9 +310,11 @@ export function buildBoard(input: BuildBoardInput): Card[] {
     const linkedIssue = issueK ? (input.linkedIssues.get(issueK) ?? null) : null;
     const linkedPr = prK ? (input.linkedPrs.get(prK) ?? null) : null;
     const computed = stageOf(input.computed, task.id);
+    const dependencies = [...(input.dependencies?.get(task.id) ?? [])];
 
     const view: TaskView = {
       id: task.id,
+      dependencies,
       memo: task.memo,
       urls: task.urls,
       issueRef: task.issue,
@@ -334,6 +340,8 @@ export function buildBoard(input: BuildBoardInput): Card[] {
           `https://github.com/${task.issue.repo}/issues/${task.issue.number}`)
         : null,
       stage: task.stage,
+      // input.tasks は未完了のタスクだけ
+      blocked: isBlocked(dependencies, null),
       labels: issueCard?.labels ?? [],
       assignees: issueCard?.assignees ?? [],
       // 紐づけ PR が closing PR にも入っているときは、紐づけ PR の欄にだけ出す

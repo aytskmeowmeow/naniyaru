@@ -53,7 +53,7 @@ export function CardView(props: CardViewProps): JSX.Element {
         registerRef(card.key, el);
         for (const k of card.aliasKeys) registerRef(k, el);
       }}
-      className={`card ${highlighted ? 'card-highlight' : ''} ${isCardMergeable(card) ? 'card-mergeable' : ''} ${dragging ? 'card-dragging' : ''}`}
+      className={`card ${highlighted ? 'card-highlight' : ''} ${card.blocked ? 'card-blocked' : isCardMergeable(card) ? 'card-mergeable' : ''} ${dragging ? 'card-dragging' : ''}`}
       draggable
       onPointerDown={(e) => {
         grabbedInteractive.current =
@@ -86,6 +86,7 @@ export function CardView(props: CardViewProps): JSX.Element {
           <span className="card-num">タスク</span>
         )}
         <span className="card-head-actions">
+          {card.blocked && <span className="badge">ブロック中</span>}
           {memo !== '' && (
             <span className="memo-icon" title="メモあり">
               📝

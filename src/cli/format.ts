@@ -22,7 +22,8 @@ function formatTaskLine(t: TaskDetail): string {
   if (t.pr !== null) refs.push(`pr:${t.pr.repo}#${t.pr.number}`);
   const status = t.doneAt !== null ? 'done' : t.stage;
   const suffix = refs.length > 0 ? `\t${refs.join(' ')}` : '';
-  return `#${t.id}\t[${status}]\t${t.projectName}\t${t.title}${suffix}`;
+  const blocked = t.blocked ? '\tblocked' : '';
+  return `#${t.id}\t[${status}]\t${t.projectName}\t${t.title}${suffix}${blocked}`;
 }
 
 function formatUrlLine(u: TaskUrlRecord): string {
@@ -38,8 +39,13 @@ function formatTaskDetail(t: TaskDetail): string {
     `status: ${t.doneAt !== null ? `done (${t.doneAt})` : 'open'}`,
     `issue: ${t.issue !== null ? `${t.issue.repo}#${t.issue.number}` : '(none)'}`,
     `pr: ${t.pr !== null ? `${t.pr.repo}#${t.pr.number}` : '(none)'}`,
-    `urls: ${t.urls.length}`,
+    `blocked: ${t.blocked ? 'yes' : 'no'}`,
+    `dependencies: ${t.dependencies.length}`,
   ];
+  for (const d of t.dependencies) {
+    lines.push(`  #${d.id}\t${d.doneAt !== null ? 'done' : d.stage}\t${d.title}`);
+  }
+  lines.push(`urls: ${t.urls.length}`);
   for (const u of t.urls) {
     lines.push(`  ${formatUrlLine(u)}`);
   }

@@ -1267,3 +1267,63 @@ describe('TaskStore.importIssues', () => {
     db.close();
   });
 });
+
+// ADR-0075
+describe('TaskStore の依存関係', () => {
+  it('登録して、未完了のタスクごとの相手を id 順で返す。解除すると消える', () => {
+    const { db, tasks, projectId } = openFixture();
+    const a = tasks.create(projectId, 'a');
+    const b = tasks.create(projectId, 'b');
+    const c = tasks.create(projectId, 'c');
+    tasks.complete(projectId, c);
+
+    expect(tasks.addDependency(projectId, a, c)).toEqual({ ok: true });
+    expect(tasks.addDependency(projectId, a, b)).toEqual({ ok: true });
+    const deps = tasks.listDependencies(projectId);
+    expect([...deps.keys()]).toEqual([a]);
+    expect(deps.get(a)?.map((d) => d.id)).toEqual([b, c]);
+    expect(deps.get(a)?.[1]?.doneAt).not.toBeNull();
+
+    expect(tasks.removeDependency(projectId, a, b)).toEqual({ ok: true });
+    expect(tasks.removeDependency(projectId, a, b)).toEqual({ ok: true });
+    expect(
+      tasks
+        .listDependencies(projectId)
+        .get(a)
+        ?.map((d) => d.id),
+    ).toEqual([c]);
+    db.close();
+  });
+
+  it('自分自身・別のプロジェクト・登録済み・循環・完了済みの待つ側は拒否して何も書かない', () => {
+    const { db, projects, tasks, projectId } = openFixture();
+    const other = projects.create('beta', []);
+    if (!other.ok) throw new Error(other.reason);
+    const a = tasks.create(projectId, 'a');
+    const b = tasks.create(projectId, 'b');
+    const c = tasks.create(projectId, 'c');
+    const x = tasks.create(other.id, 'x');
+    tasks.addDependency(projectId, a, b);
+    tasks.addDependency(projectId, b, c);
+    // 完了済みのタスクを通る循環も拒否する
+    tasks.complete(projectId, b);
+
+    expect(tasks.addDependency(projectId, a, a).ok).toBe(false);
+    expect(tasks.addDependency(projectId, a, x).ok).toBe(false);
+    expect(tasks.addDependency(projectId, a, b).ok).toBe(false);
+    expect(tasks.addDependency(projectId, c, a).ok).toBe(false);
+    expect(tasks.addDependency(projectId, b, a).ok).toBe(false);
+    expect(tasks.removeDependency(projectId, b, c).ok).toBe(false);
+    expect([...tasks.listDependencies(projectId).keys()]).toEqual([a]);
+    db.close();
+  });
+
+  it('選択肢には完了済みを含むプロジェクトの全タスクを id 順で返す', () => {
+    const { db, tasks, projectId } = openFixture();
+    const a = tasks.create(projectId, 'a');
+    const b = tasks.create(projectId, 'b');
+    tasks.complete(projectId, a);
+    expect(tasks.listDependencyCandidates(projectId).map((t) => t.id)).toEqual([a, b]);
+    db.close();
+  });
+});

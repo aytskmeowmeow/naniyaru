@@ -1,8 +1,8 @@
 # ADR-0061. タスク間の依存関係は同一プロジェクト内に限定し、task_dependencies と archived_task_dependencies で持つ
 
 - 状態: 有効
-- 決定日: 2026-12-20
-- 出典: docs/task-deps D2・D3・D4・D5・D6・D7（design.md の決定事項）
+- 決定日: 2027-01-01
+- 出典: docs/task-deps D2・D3・D4・D5・D6・D7（design.md の決定事項）、docs/task-block D2（design.md の決定事項）
 - 置き換え元: なし
 - テスト: 既存。`tests/acceptance/main/taskDeps.acceptance.test.ts` の `describe('タスク間の依存関係テーブル（受け入れ）')`（版 0・版 1 から最新の版への移行とデータ保持、冪等性と失敗時のロールバック、列・インデックス定義、多対多保存、重複・自己参照拒否、存在しないタスク・別プロジェクト・`project_id` 不一致の複合外部キー拒否、`ON DELETE CASCADE`、タスク完了時の依存レコード保持、`archived_task_dependencies` の同制約とカスケード削除、プロジェクト削除時のアーカイブ移送と他プロジェクト非影響）。`src/main/db.test.ts` の `describe('タスク間の依存関係テーブル')`、`it('版 1 の DB を開くと既存データを保持したまま最新の版へ移行する')`、`it('版 2 の移行途中で失敗したら、版 1 のままロールバックされる')`、`it('削除で完了済みタスク間の依存関係が archived_task_dependencies へ移り、他プロジェクトには影響しない')`
 
@@ -17,7 +17,8 @@
 - アーカイブ側にも `archived_task_dependencies (project_id, task_id, depends_on_task_id, created_at)` テーブルを作り、プロジェクト削除（アーカイブ）時に完了済みタスク間の依存関係を移す（ADR-0020）
   - 主キー・自己参照禁止・`archived_tasks(project_id, id)` への複合外部キー（`ON DELETE CASCADE`）を `task_dependencies` と同じ形で持つ
 - これらのスキーマ変更は DB の版 2（`PRAGMA user_version = 2`）として移行の段を追加する（ADR-0039）。既存の版 1 の DB からデータを保持したまま移行する
-- 依存先のタスクが完了しても依存レコードは削除せず、依存先が未完了のものをブロックとみなす。循環依存は禁止する（DB では自己参照を禁止する）
+- 依存先のタスクが完了しても、依存レコードは削除しない。どの依存先をブロックとみなすかは ADR-0074 に従う
+- 循環依存は禁止する。DB では自己参照だけを禁止し、2 段以上の循環は登録のときに拒否する（ADR-0075）
 - GitHub Issue 側の依存関係（`blockedBy` / `blocking`）のローカル DB への取り込み・統合は行わない
 
 ## 理由
@@ -30,5 +31,4 @@
 
 ## 影響・制約
 
-- この決定では DB 構造とプロジェクト削除（アーカイブ）時の移送の振る舞いだけを決めている。2 ホップ以上の循環依存チェック、未完了の依存先をブロックとみなす判定は未実装
 - `tasks`（および `archived_tasks`）テーブルの行を直接削除した場合、`ON DELETE CASCADE` により該当タスクを参照する依存関係も削除される

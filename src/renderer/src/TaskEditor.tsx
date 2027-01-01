@@ -5,8 +5,16 @@ import {
   type JSX,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
-import type { Card, IssueRef, LinkResult, Stage, TaskUrlRecord } from '../../shared/types';
+import type {
+  Card,
+  IssueRef,
+  LinkResult,
+  Stage,
+  TaskDependency,
+  TaskUrlRecord,
+} from '../../shared/types';
 import { STAGE_LABEL, STAGES } from '../../shared/types';
+import { dependencyChoices } from '../../shared/dependency';
 import { isStage } from '../../shared/task';
 import {
   linkDisplayText,
@@ -26,6 +34,9 @@ export interface TaskActions {
   addUrl(id: number, url: string, label: string): Promise<LinkResult>;
   updateUrl(id: number, urlId: number, url: string, label: string): Promise<LinkResult>;
   removeUrl(id: number, urlId: number): Promise<LinkResult>;
+  addDependency(id: number, dependsOnId: number): Promise<LinkResult>;
+  removeDependency(id: number, dependsOnId: number): Promise<LinkResult>;
+  listDependencyCandidates(): Promise<TaskDependency[]>;
   complete(id: number): Promise<void>;
 }
 
@@ -363,6 +374,134 @@ function UrlsEditor(props: {
   );
 }
 
+/** 依存関係の選択肢のグループ。0 件なら出さない */
+function DependencyOptions(props: { label: string; tasks: TaskDependency[] }): JSX.Element | null {
+  if (props.tasks.length === 0) return null;
+  return (
+    <optgroup label={props.label}>
+      {props.tasks.map((t) => (
+        <option key={t.id} value={t.id}>
+          {t.title}
+        </option>
+      ))}
+    </optgroup>
+  );
+}
+
+/** 依存関係（このタスクが待っている相手）の一覧と追加欄 */
+function DependenciesEditor(props: {
+  /** 最新のカード。ボードが更新されるたびに作り直されるので、選択肢を取り直すきっかけにする */
+  card: Card;
+  actions: TaskActions;
+  onError: (message: string) => void;
+}): JSX.Element {
+  const { card, actions, onError } = props;
+  const taskId = card.task.id;
+  const dependencies = card.task.dependencies;
+  // 選択肢の取得が終わるまでは null
+  const [tasks, setTasks] = useState<TaskDependency[] | null>(null);
+  const [selected, setSelected] = useState('');
+  const [reason, setReason] = useState<string | null>(null);
+  const adding = useRef(false);
+  // 最後に自分で選んだ値。「追加」の応答を待つ間に選び直したかを見る
+  const chosen = useRef('');
+
+  useEffect(() => {
+    // 後から始めた取得があれば、古い方の結果は捨てる
+    let stale = false;
+    actions.listDependencyCandidates().then(
+      (next) => {
+        if (!stale) setTasks(next);
+      },
+      () => {
+        if (!stale) onError(FAILED);
+      },
+    );
+    return () => {
+      stale = true;
+    };
+  }, [card, actions, onError]);
+
+  const choices = dependencyChoices(tasks ?? [], taskId, dependencies);
+  // 選んでいた相手が選択肢から無くなったら、選択を捨てる（後で戻っても選ばれた状態にしない）
+  if (
+    tasks !== null &&
+    selected !== '' &&
+    ![...choices.open, ...choices.done].some((t) => String(t.id) === selected)
+  ) {
+    setSelected('');
+  }
+
+  const add = (): void => {
+    if (selected === '' || adding.current) return;
+    const sent = selected;
+    chosen.current = sent;
+    adding.current = true;
+    actions
+      .addDependency(taskId, Number(sent))
+      .finally(() => {
+        adding.current = false;
+      })
+      .then(
+        (r) => {
+          if (r.ok) {
+            // 応答を待つ間に選び直した相手は残す
+            setSelected((current) => (current === sent ? '' : current));
+            setReason(null);
+          } else if (chosen.current === sent) {
+            setReason(r.reason);
+          }
+        },
+        () => onError(FAILED),
+      );
+  };
+
+  const remove = (dependsOnId: number): void => {
+    actions.removeDependency(taskId, dependsOnId).then(
+      (r) => setReason(r.ok ? null : r.reason),
+      () => onError(FAILED),
+    );
+  };
+
+  return (
+    <section className="editor-section">
+      <h4 className="editor-label">依存関係</h4>
+      {dependencies.length > 0 && (
+        <ul className="dependency-list">
+          {dependencies.map((d) => (
+            <li key={d.id} className="dependency-row">
+              <span className="dependency-title">{d.title}</span>
+              <span className="badge">{d.doneAt !== null ? '完了' : STAGE_LABEL[d.stage]}</span>
+              <button type="button" className="link-btn" onClick={() => remove(d.id)}>
+                外す
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="dependency-add">
+        <select
+          aria-label="待つ相手のタスク"
+          value={selected}
+          onChange={(e) => {
+            chosen.current = e.target.value;
+            setSelected(e.target.value);
+            setReason(null);
+          }}
+        >
+          <option value="">待つ相手のタスクを選ぶ</option>
+          <DependencyOptions label="未完了" tasks={choices.open} />
+          <DependencyOptions label="完了済み" tasks={choices.done} />
+        </select>
+        <button type="button" className="link-btn" disabled={selected === ''} onClick={add}>
+          追加
+        </button>
+      </div>
+      {reason && <div className="memo-error">{reason}</div>}
+    </section>
+  );
+}
+
 function isFormControl(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLInputElement ||
@@ -564,6 +703,8 @@ export function TaskEditor({
             )}
           </div>
         </section>
+
+        <DependenciesEditor card={shown} actions={actions} onError={setError} />
 
         <UrlsEditor taskId={task.id} urls={task.urls} actions={actions} onError={setError} />
 

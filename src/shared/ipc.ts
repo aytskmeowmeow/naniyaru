@@ -8,6 +8,7 @@ import type {
   ProjectOpResult,
   ProjectView,
   Stage,
+  TaskDependency,
   WindowContext,
 } from './types';
 
@@ -26,6 +27,9 @@ export const IPC = {
   tasksAddUrl: 'tasks:addUrl',
   tasksUpdateUrl: 'tasks:updateUrl',
   tasksRemoveUrl: 'tasks:removeUrl',
+  tasksAddDependency: 'tasks:addDependency',
+  tasksRemoveDependency: 'tasks:removeDependency',
+  tasksListDependencyCandidates: 'tasks:listDependencyCandidates',
   tasksComplete: 'tasks:complete',
   tasksImportIssues: 'tasks:importIssues',
   windowGetContext: 'window:getContext',
@@ -60,6 +64,11 @@ export interface NaniyaruApi {
   addTaskUrl(id: number, url: string, label: string): Promise<LinkResult>;
   updateTaskUrl(id: number, urlId: number, url: string, label: string): Promise<LinkResult>;
   removeTaskUrl(id: number, urlId: number): Promise<LinkResult>;
+  /** 依存関係（id のタスクが dependsOnId のタスクを待つ）の登録・解除。拒否の理由は戻り値で返す */
+  addTaskDependency(id: number, dependsOnId: number): Promise<LinkResult>;
+  removeTaskDependency(id: number, dependsOnId: number): Promise<LinkResult>;
+  /** 依存関係の相手の選択肢にする、このプロジェクトの全タスク（完了済みを含む。id 順） */
+  listDependencyCandidates(): Promise<TaskDependency[]>;
   completeTask(id: number): Promise<void>;
   /** GitHub の open Issue を一括インポートしてタスクを作成する */
   importIssues(input: ImportIssuesInput): Promise<ImportIssuesResult>;

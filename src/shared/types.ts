@@ -90,9 +90,20 @@ export interface TaskUrlRecord {
   label: string;
 }
 
+/** 依存関係の相手のタスク 1 件 */
+export interface TaskDependency {
+  id: number;
+  title: string;
+  stage: Stage;
+  /** 完了していなければ null */
+  doneAt: string | null;
+}
+
 /** タスクカードに載せるタスク固有の情報 */
 export interface TaskView {
   id: number;
+  /** 待っている相手（id 順）。ブロックが外れた相手も含む */
+  dependencies: TaskDependency[];
   memo: string;
   /** 関連リンク（追加順） */
   urls: TaskUrlRecord[];
@@ -140,6 +151,8 @@ export interface Card {
   url: string | null;
   task: TaskView;
   stage: Stage;
+  /** 相手のタスクを待っていて、自分では進められない */
+  blocked: boolean;
   labels: string[];
   assignees: string[];
   prs: PrView[];

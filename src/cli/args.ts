@@ -54,6 +54,8 @@ export type ParsedCommand =
   | { kind: 'task-unlink-issue'; id: number; project?: string }
   | { kind: 'task-link-pr'; id: number; ref: string; replace: boolean; project?: string }
   | { kind: 'task-unlink-pr'; id: number; project?: string }
+  | { kind: 'task-add-dependency'; id: number; dependsOnId: number; project?: string }
+  | { kind: 'task-remove-dependency'; id: number; dependsOnId: number; project?: string }
   | { kind: 'task-complete'; id: number; project?: string }
   | { kind: 'task-url-list'; taskId: number; project?: string }
   | { kind: 'task-url-add'; taskId: number; url: string; label?: string; project?: string }
@@ -478,7 +480,7 @@ function parseTaskCommand(
     throw new CliError(
       'INVALID_ARGUMENT',
       'task のサブコマンドを指定してください',
-      '利用可能: list, show, create, rename, stage, memo, link-issue, unlink-issue, link-pr, unlink-pr, complete, url',
+      '利用可能: list, show, create, rename, stage, memo, link-issue, unlink-issue, link-pr, unlink-pr, add-dependency, remove-dependency, complete, url',
     );
   }
   switch (sub) {
@@ -625,6 +627,22 @@ function parseTaskCommand(
         project: firstVal(opts, '--project'),
       };
     }
+    case 'add-dependency':
+    case 'remove-dependency': {
+      expectPositionalCount(
+        rest,
+        2,
+        2,
+        `naniyaru task ${sub} <id> <depends-on-id> [--project <id|name>]`,
+      );
+      const opts = validateAllowedOptions(options, new Set(['--project']));
+      return {
+        kind: sub === 'add-dependency' ? 'task-add-dependency' : 'task-remove-dependency',
+        id: parsePositiveId(rest[0] ?? '', 'タスク ID'),
+        dependsOnId: parsePositiveId(rest[1] ?? '', '相手のタスク ID'),
+        project: firstVal(opts, '--project'),
+      };
+    }
     case 'complete': {
       expectPositionalCount(rest, 1, 1, 'naniyaru task complete <id> [--project <id|name>]');
       const opts = validateAllowedOptions(options, new Set(['--project']));
@@ -642,7 +660,7 @@ function parseTaskCommand(
       throw new CliError(
         'INVALID_ARGUMENT',
         `未知の task サブコマンドです: ${sub}`,
-        '利用可能: list, show, create, rename, stage, memo, link-issue, unlink-issue, link-pr, unlink-pr, complete, url',
+        '利用可能: list, show, create, rename, stage, memo, link-issue, unlink-issue, link-pr, unlink-pr, add-dependency, remove-dependency, complete, url',
       );
   }
 }
@@ -805,15 +823,22 @@ export function formatHelp(topic?: string): string {
       '  unlink-issue <id> [--project <id|name>]',
       '  link-pr <id> <ref> [--replace] [--project <id|name>]',
       '  unlink-pr <id> [--project <id|name>]',
+      '  add-dependency <id> <depends-on-id> [--project <id|name>]',
+      '        <id> のタスクが <depends-on-id> のタスクを待つ依存関係を登録',
+      '  remove-dependency <id> <depends-on-id> [--project <id|name>]',
+      '        依存関係を解除',
       '  complete <id> [--project <id|name>]',
       '  url <list|add|update|remove> ...',
       '',
       `Stages: ${STAGES.join(' | ')}`,
       '',
+      'Blocked: 相手に releaseWait でも完了でもないタスクがあると、ブロック中（blocked）になります',
+      '',
       'Examples:',
       '  naniyaru task list --stage ready',
       '  naniyaru task create "CLI を実装する" --issue owner/repo#9 --stage inProgress',
       '  naniyaru task memo 1 "進捗メモ" --append',
+      '  naniyaru task add-dependency 2 1',
       '  naniyaru task complete 1',
       '',
     ].join('\n');
@@ -824,7 +849,7 @@ export function formatHelp(topic?: string): string {
     '',
     'Commands:',
     '  project <list|show|create|rename|add-repo|remove-repo|delete>',
-    '  task <list|show|create|rename|stage|memo|link-issue|unlink-issue|link-pr|unlink-pr|complete|url>',
+    '  task <list|show|create|rename|stage|memo|link-issue|unlink-issue|link-pr|unlink-pr|add-dependency|remove-dependency|complete|url>',
     '  reload [--refresh] [--project <id|name>]',
     '  status',
     '',
