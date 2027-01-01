@@ -1,10 +1,10 @@
 # ADR-0046. メニューバーの「着手 !」は、gh での取得の失敗・config.json の読み込みの失敗・ボード外のブロッカーで出し、警告では出さない
 
-- 状態: 有効
+- 状態: 置き換え済み（ADR-0071、2026-12-29）
 - 決定日: 2026-12-20
 - 出典: docs/projects「エラーの表示先」（U7・U14・U20・U23）、「変更履歴」（U14）、docs/tasks-only-board D8（design.md の決定事項）、docs/tasks-only-board「基本方針」
 - 置き換え元: ADR-0029
-- テスト: 未作成（一部）。既存: `src/shared/project.test.ts` の `describe('shouldShowProjectsTrayAlert')`（取得の失敗で出る、プロジェクトが 0 件のときは全体のエラーで出る）と `describe('shouldShowProjectsTrayAlert（ボード外のブロッカー）')`、`src/main/fetcher.test.ts` の `describe('fetchAll の「取得の失敗」（fetchFailed）')`（Issue 一覧・PR 一覧の取得と解釈の失敗）、`describe('fetchAll の紐づけ Issue / PR の個別取得の失敗')`、`describe('fetchAll の警告（取得の失敗に数えない）')`（100 件超・本文代用・個別取得の上限超え・別のリポジトリのブロッカーの個別取得の失敗では「取得の失敗」にならない）。未作成: config.json の読み込みに失敗している間に「!」が出ること（`src/main/index.ts` の `updateTrayTitle`）
+- テスト: なし: 無効になった ADR
 
 ## 決定
 
@@ -32,3 +32,4 @@
 - プロジェクトが 1 件以上あるときは、ショートカットの登録失敗だけでは「!」を出さない
 - ずっと消えない警告はメニューバーに出ず、ウィンドウを開かないと気づけない
 - プロジェクトが 0 件のときは GitHub に問い合わせないので、gh の未ログインはこの時点では検出できない
+- GitHub のブロッカーの取得と表示をやめ、ボード外のブロッカーが「着手 !」の条件から無くなったので、ADR-0071 に置き換えた

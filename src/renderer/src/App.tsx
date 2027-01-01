@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type JSX } from 'react';
 import { formatImportToast } from '../../shared/issueImport';
-import type { BlockerView, BoardSnapshot, Card, IssueKey, Stage } from '../../shared/types';
+import type { BoardSnapshot, Card, IssueKey, Stage } from '../../shared/types';
 import { STAGE_LABEL, STAGES } from '../../shared/types';
 import { CardView } from './CardView';
 import { ImportIssuesModal } from './ImportIssuesModal';
@@ -250,18 +250,6 @@ export function App({
     return () => clearTimeout(t);
   }, [toast]);
 
-  const onJump = useCallback(
-    (target: BlockerView): void => {
-      if (jumpTo(target.key)) return;
-      setToast(
-        target.place === 'closed'
-          ? `${target.key} は完了済みです`
-          : `${target.key} はこのプロジェクトのボードにありません`,
-      );
-    },
-    [jumpTo],
-  );
-
   const registerRef = useCallback((key: IssueKey, el: HTMLElement | null): void => {
     if (el) cardEls.current.set(key, el);
     else cardEls.current.delete(key);
@@ -409,7 +397,6 @@ export function App({
                       highlight !== null &&
                       (highlight === card.key || card.aliasKeys.includes(highlight))
                     }
-                    onJump={onJump}
                     dragging={draggingId === card.task.id}
                     onDragStart={onCardDragStart}
                     onDragEnd={clearDrag}

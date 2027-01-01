@@ -1,10 +1,10 @@
 # ADR-0030. プロジェクトの外にある open なブロッカーは異常系としてエラーにする
 
-- 状態: 有効
+- 状態: 置き換え済み（ADR-0072、2026-12-29）
 - 決定日: 2026-12-20
 - 出典: docs/projects「プロジェクトの外にあるブロッカー」（U10・U12）、docs/tasks-only-board D7（design.md の決定事項）
 - 置き換え元: なし
-- テスト: 未作成（一部）。既存: `src/shared/stage.test.ts` の `describe('computeIssues: 別リポジトリ')`（ボード外の別リポジトリのブロッカーでステージが待機になる）、`src/shared/project.test.ts` の `describe('markOffBoardBlockers')`（プロジェクトに無いリポジトリの open なブロッカーだけを対象にし、大文字小文字を区別しない）、`describe('countOffBoardBlockerCards')`、`describe('buildProjectErrors')`（件数をエラー欄に足す）、`describe('shouldShowProjectsTrayAlert（ボード外のブロッカー）')`。未作成: カードに「ボード外のブロッカー」の警告が出ること
+- テスト: なし: 無効になった ADR
 
 ## 決定
 
@@ -21,3 +21,4 @@
 ## 影響・制約
 
 - ボードにはタスクのカードだけが並ぶ（ADR-0043）ので、エラー欄と「着手 !」で数えるのは、ボード外のブロッカーを持つタスクのカードだけになる
+- GitHub のブロッカーの取得と表示をやめ、ブロックは naniyaru のタスク間の依存関係だけで表すことにしたので、ADR-0072 に置き換えた

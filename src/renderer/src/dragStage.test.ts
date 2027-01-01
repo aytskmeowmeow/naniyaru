@@ -28,14 +28,14 @@ describe('dropStage', () => {
 
 // ADR-0060
 describe('dropStageAtPoint', () => {
-  const drag = { taskId: 1, fromStage: 'waiting' } as const;
+  const drag = { taskId: 1, fromStage: 'backlog' } as const;
 
   it('離した位置の列と drop を受けた列が同じなら、その列のステージを返す', () => {
     expect(dropStageAtPoint(drag, 'ready', 'ready')).toBe('ready');
   });
 
   it('離した位置の列が drop を受けた列と違えば保存しない', () => {
-    expect(dropStageAtPoint(drag, 'ready', 'waiting')).toBeNull();
+    expect(dropStageAtPoint(drag, 'ready', 'backlog')).toBeNull();
     expect(dropStageAtPoint(drag, 'ready', 'inProgress')).toBeNull();
   });
 
@@ -44,7 +44,7 @@ describe('dropStageAtPoint', () => {
   });
 
   it('元の列・掴んでいないときは保存しない', () => {
-    expect(dropStageAtPoint(drag, 'waiting', 'waiting')).toBeNull();
+    expect(dropStageAtPoint(drag, 'backlog', 'backlog')).toBeNull();
     expect(dropStageAtPoint(null, 'ready', 'ready')).toBeNull();
   });
 });

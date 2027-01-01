@@ -1,8 +1,7 @@
-import { issueKey, parseBlockedByLines, REPO_NAME_RE } from '../shared/parse';
+import { issueKey, REPO_NAME_RE } from '../shared/parse';
 import { toPrView } from '../shared/stage';
 import { LOOKUP_LIMIT, planLookups, type LookupTarget, type LookupTask } from '../shared/task';
 import type {
-  DepRef,
   IssueData,
   IssueKey,
   LinkedIssueView,
@@ -11,37 +10,9 @@ import type {
   RepoError,
 } from '../shared/types';
 import { runGh, type GhError } from './gh';
-import {
-  parseDepsQuery,
-  parseIssueList,
-  parseIssueView,
-  parseJson,
-  parsePrList,
-  parsePrView,
-  type DepsResult,
-} from './ghParse';
+import { parseIssueList, parseIssueView, parseJson, parsePrList, parsePrView } from './ghParse';
 
 const ISSUE_LIMIT = 100;
-/** 本文パース時に、状態不明の別リポジトリ Issue を個別に引く上限（1 回の取得あたり） */
-const EXTERNAL_LOOKUP_LIMIT = 20;
-
-/**
- * 依存関係の GraphQL クエリ。owner / name は gh の {owner} / {repo} プレースホルダで渡し、
- * 値そのものは GH_REPO 環境変数から gh が埋める（引数に外部入力を連結しない）。
- * 読み取り専用の query のみ。
- */
-const DEPS_QUERY = `query($owner: String!, $name: String!) {
-  repository(owner: $owner, name: $name) {
-    issues(first: ${ISSUE_LIMIT}, states: OPEN, orderBy: {field: CREATED_AT, direction: DESC}) {
-      pageInfo { hasNextPage }
-      nodes {
-        number
-        blockedBy(first: 50) { nodes { number title state repository { nameWithOwner } } }
-        blocking(first: 50) { nodes { number title state repository { nameWithOwner } } }
-      }
-    }
-  }
-}`;
 
 const ISSUE_FIELDS = 'number,title,body,labels,assignees,state,url';
 const PR_FIELDS =
@@ -58,7 +29,7 @@ export interface FetchResult {
   prListFailed: boolean;
   /**
    * gh での取得が失敗した（一覧の取得・解釈の失敗、紐づけ Issue / PR の個別取得の失敗）。
-   * 警告（100 件超・本文代用・上限超過）と、別リポジトリのブロッカーの個別取得の失敗は含まない。
+   * 警告（100 件超・上限超過）は含まない。
    * 致命的な gh エラーの回は偽（fatal で見る）
    */
   fetchFailed: boolean;
@@ -81,17 +52,8 @@ interface RepoFetch {
   fatal: GhError | null;
 }
 
-async function fetchDeps(repo: string): Promise<DepsResult | null> {
-  const res = await runGh(
-    ['api', 'graphql', '-F', 'owner={owner}', '-F', 'name={repo}', '-f', `query=${DEPS_QUERY}`],
-    { ghRepo: repo },
-  );
-  if (!res.ok) return null;
-  return parseDepsQuery(parseJson(res.stdout));
-}
-
 async function fetchRepo(repo: string): Promise<RepoFetch> {
-  const [issueRes, prRes, deps] = await Promise.all([
+  const [issueRes, prRes] = await Promise.all([
     runGh(
       [
         'issue',
@@ -111,7 +73,6 @@ async function fetchRepo(repo: string): Promise<RepoFetch> {
       ['pr', 'list', '--repo', repo, '--state', 'open', '--limit', '100', '--json', PR_FIELDS],
       { ghRepo: repo },
     ),
-    fetchDeps(repo),
   ]);
 
   const errors: RepoError[] = [];
@@ -138,7 +99,7 @@ async function fetchRepo(repo: string): Promise<RepoFetch> {
     errors.push({ repo, message: 'Issue 一覧の形式を解釈できませんでした。' });
     return { repo, issues: null, prs: [], prsOk: false, failed: true, errors, fatal: null };
   }
-  if (rawIssues.length >= ISSUE_LIMIT || deps?.hasNextPage) {
+  if (rawIssues.length >= ISSUE_LIMIT) {
     errors.push({
       repo,
       message: `open の Issue が ${ISSUE_LIMIT} 件を超えています。新しい順に ${ISSUE_LIMIT} 件だけ表示しています。`,
@@ -162,89 +123,9 @@ async function fetchRepo(repo: string): Promise<RepoFetch> {
     }
   }
 
-  if (!deps) {
-    errors.push({
-      repo,
-      message:
-        'GitHub の依存関係（blocked by）を取得できなかったため、本文の「Blocked by #n」行で代用しています。',
-    });
-  }
-
-  const issues: IssueData[] = rawIssues.map((raw) => {
-    const d = deps?.deps.get(raw.number);
-    const blockedBy: DepRef[] = d
-      ? d.blockedBy
-      : parseBlockedByLines(raw.body, repo, raw.number).map((r) => ({
-          ...r,
-          title: null,
-          state: null,
-        }));
-    return {
-      repo,
-      ...raw,
-      blockedBy,
-      blocking: d?.blocking ?? [],
-      depSource: d || deps ? 'github' : 'body',
-    };
-  });
+  const issues: IssueData[] = rawIssues.map((raw) => ({ repo, ...raw }));
 
   return { repo, issues, prs, prsOk, failed, errors, fatal: null };
-}
-
-/**
- * 本文パースで得たブロッカーは状態が不明なので補う。
- * - 取得に成功した設定済みリポジトリ: open 一覧に無ければ closed とみなす
- * - それ以外（別リポジトリ）: gh issue view で個別に引く（上限あり）
- */
-async function resolveUnknownStates(issues: IssueData[], fetchedRepos: Set<string>): Promise<void> {
-  const open = new Map<IssueKey, IssueData>();
-  for (const i of issues) open.set(issueKey(i.repo, i.number), i);
-
-  const lookups = new Map<IssueKey, DepRef[]>();
-  for (const issue of issues) {
-    for (const ref of issue.blockedBy) {
-      if (ref.state !== null) continue;
-      const key = issueKey(ref.repo, ref.number);
-      const known = open.get(key);
-      if (known) {
-        ref.state = 'OPEN';
-        ref.title = known.title;
-      } else if (fetchedRepos.has(ref.repo)) {
-        ref.state = 'CLOSED';
-      } else if (REPO_NAME_RE.test(ref.repo)) {
-        const list = lookups.get(key) ?? [];
-        list.push(ref);
-        lookups.set(key, list);
-      }
-    }
-  }
-
-  const targets = [...lookups.entries()].slice(0, EXTERNAL_LOOKUP_LIMIT);
-  await Promise.all(
-    targets.map(async ([, refs]) => {
-      const first = refs[0];
-      if (!first) return;
-      const res = await runGh(
-        [
-          'issue',
-          'view',
-          String(first.number),
-          '--repo',
-          first.repo,
-          '--json',
-          'number,title,state',
-        ],
-        { ghRepo: first.repo },
-      );
-      if (!res.ok) return;
-      const view = parseIssueView(parseJson(res.stdout));
-      if (!view) return;
-      for (const ref of refs) {
-        ref.state = view.state;
-        ref.title = view.title;
-      }
-    }),
-  );
 }
 
 /** 同じ repo・同じ文言のエラーを 1 件にまとめる（同じ Issue / PR を複数のタスクが紐づけた場合） */
@@ -339,10 +220,6 @@ export async function fetchAll(
   const errors = results.flatMap((r) => r.errors);
   const fetchedRepos = new Set(results.filter((r) => r.issues !== null).map((r) => r.repo));
   const prRepos = new Set(results.filter((r) => r.prsOk).map((r) => r.repo));
-
-  if (issues.some((i) => i.depSource === 'body')) {
-    await resolveUnknownStates(issues, fetchedRepos);
-  }
 
   // 紐づけ Issue / PR の状態。open 一覧にあるものはそこから、無いものは個別に取得する
   const linkedIssues = new Map<IssueKey, LinkedIssueView>();

@@ -7,10 +7,8 @@ vi.mock('./gh', () => ({ runGh: vi.fn() }));
 
 const REPO = 'me/app';
 
-/** gh の呼び出しを、引数の先頭（issue list / pr list / issue view / pr view / api graphql）で分ける */
-type Responders = Partial<
-  Record<'issue list' | 'pr list' | 'issue view' | 'pr view' | 'api graphql', GhResult>
->;
+/** gh の呼び出しを、引数の先頭（issue list / pr list / issue view / pr view）で分ける */
+type Responders = Partial<Record<'issue list' | 'pr list' | 'issue view' | 'pr view', GhResult>>;
 
 function ok(json: unknown): GhResult {
   return { ok: true, stdout: JSON.stringify(json) };
@@ -19,10 +17,6 @@ function ok(json: unknown): GhResult {
 function fail(message: string, kind: 'other' | 'not-authenticated' = 'other'): GhResult {
   return { ok: false, error: { kind, message } };
 }
-
-const DEPS_OK = ok({
-  data: { repository: { issues: { pageInfo: { hasNextPage: false }, nodes: [] } } },
-});
 
 function rawIssue(number: number, body = ''): Record<string, unknown> {
   return {
@@ -43,7 +37,6 @@ function setupGh(responders: Responders = {}): void {
     'pr list': ok([]),
     'issue view': ok({ number: 1, title: 'linked', state: 'OPEN', url: 'https://example.com/1' }),
     'pr view': ok({ number: 1, title: 'pr', state: 'OPEN', url: 'https://example.com/pr/1' }),
-    'api graphql': DEPS_OK,
   };
   const table = { ...defaults, ...responders };
   vi.mocked(runGh).mockImplementation((args: readonly string[]): Promise<GhResult> => {
@@ -72,7 +65,7 @@ beforeEach(() => {
   vi.mocked(runGh).mockReset();
 });
 
-// ADR-0046
+// ADR-0071
 describe('fetchAll の「取得の失敗」（fetchFailed）', () => {
   it('全部成功なら fetchFailed は偽でエラーも空', async () => {
     setupGh();
@@ -120,7 +113,6 @@ describe('fetchAll の「取得の失敗」（fetchFailed）', () => {
       if (head === 'issue list' && options?.ghRepo === 'me/bad') {
         return Promise.resolve(fail('boom'));
       }
-      if (head === 'api graphql') return Promise.resolve(DEPS_OK);
       return Promise.resolve(ok([]));
     });
     const res = await fetchAll(['me/good', 'me/bad'], []);
@@ -136,7 +128,7 @@ describe('fetchAll の「取得の失敗」（fetchFailed）', () => {
   });
 });
 
-// ADR-0008, ADR-0046
+// ADR-0008, ADR-0071
 describe('fetchAll の紐づけ Issue / PR の個別取得の失敗', () => {
   it('Issue の個別取得の失敗は fetchFailed が真で、エラー欄に出て、linkedIssues に入らない', async () => {
     setupGh({ 'issue view': fail('not found') });
@@ -200,21 +192,13 @@ describe('fetchAll の紐づけ Issue / PR の個別取得の失敗', () => {
   });
 });
 
-// ADR-0046
+// ADR-0071
 describe('fetchAll の警告（取得の失敗に数えない）', () => {
   it('open の Issue が上限件数なら、エラー欄には出るが fetchFailed は偽', async () => {
     const issues = Array.from({ length: 100 }, (_, i) => rawIssue(i + 1));
     setupGh({ 'issue list': ok(issues) });
     const res = await fetchAll([REPO], []);
     expect(res.errors).toHaveLength(1);
-    expect(res.fetchFailed).toBe(false);
-  });
-
-  it('依存関係の取得の失敗（本文で代用）は、エラー欄には出るが fetchFailed は偽', async () => {
-    setupGh({ 'api graphql': fail('graphql down') });
-    const res = await fetchAll([REPO], []);
-    expect(res.errors).toHaveLength(1);
-    expect(res.errors[0]?.message).toContain('本文');
     expect(res.fetchFailed).toBe(false);
   });
 
@@ -225,18 +209,15 @@ describe('fetchAll の警告（取得の失敗に数えない）', () => {
     expect(res.lookupOverflow).toBe(1);
     expect(res.fetchFailed).toBe(false);
   });
+});
 
-  it('別のリポジトリのブロッカーの個別取得が失敗しても、fetchFailed は偽でエラーも足されない（状態不明）', async () => {
-    setupGh({
-      'issue list': ok([rawIssue(1, 'Blocked by other/repo#7')]),
-      'api graphql': fail('graphql down'),
-      'issue view': fail('not found'),
-    });
+// ADR-0072
+describe('fetchAll の依存関係', () => {
+  it('gh に依存関係を問い合わせず、本文の「Blocked by」行の参照先も取りに行かない', async () => {
+    setupGh({ 'issue list': ok([rawIssue(1, 'Blocked by other/repo#7')]) });
     const res = await fetchAll([REPO], []);
-    expect(viewCalls()).toBe(1);
-    expect(res.fetchFailed).toBe(false);
-    // 依存関係の取得の失敗の警告 1 件だけ。個別取得の失敗は足されない
-    expect(res.errors).toHaveLength(1);
-    expect(res.issues[0]?.blockedBy[0]?.state).toBeNull();
+    const heads = vi.mocked(runGh).mock.calls.map(([args]) => `${args[0]} ${args[1]}`);
+    expect(heads.sort()).toEqual(['issue list', 'pr list']);
+    expect(res.errors).toEqual([]);
   });
 });

@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildProjectErrors,
-  countOffBoardBlockerCards,
   dedupeRepos,
-  markOffBoardBlockers,
   filterByRepos,
   findRepoOwner,
   parseOpenProjectIds,
@@ -18,7 +15,7 @@ import {
   shouldShowProjectsTrayAlert,
   sumReady,
 } from './project';
-import type { BlockerView, Card, Stage } from './types';
+import type { Card, Stage } from './types';
 
 function card(key: string, repo: string | null, stage: Stage): Card {
   return {
@@ -44,12 +41,8 @@ function card(key: string, repo: string | null, stage: Stage): Card {
     stage,
     labels: [],
     assignees: [],
-    openBlockers: [],
-    blocking: [],
     prs: [],
     goal: null,
-    inCycle: false,
-    depSource: 'github',
   };
 }
 
@@ -254,10 +247,10 @@ describe('findRepoOwner', () => {
 
 // ADR-0023
 describe('sumReady', () => {
-  it('全プロジェクトの着手可能を合計する', () => {
+  it('全プロジェクトの着手前を合計する（バックログは含めない）', () => {
     expect(
       sumReady([
-        { cards: [card('a#1', 'a/a', 'ready'), card('a#2', 'a/a', 'waiting')] },
+        { cards: [card('a#1', 'a/a', 'ready'), card('a#2', 'a/a', 'backlog')] },
         { cards: [card('b#1', 'b/b', 'ready'), card('task:1', null, 'ready')] },
       ]),
     ).toBe(3);
@@ -268,158 +261,26 @@ describe('sumReady', () => {
   });
 });
 
-// ADR-0046
+// ADR-0071
 describe('shouldShowProjectsTrayAlert', () => {
-  const taskCard = card('task:1', null, 'ready');
-
-  it('gh での取得が失敗したプロジェクトが 1 つでもあれば真（カードの件数に関係なく）', () => {
-    expect(
-      shouldShowProjectsTrayAlert(
-        [
-          { fetchFailed: false, cards: [taskCard] },
-          { fetchFailed: true, cards: [taskCard] },
-        ],
-        0,
-      ),
-    ).toBe(true);
+  it('gh での取得が失敗したプロジェクトが 1 つでもあれば真', () => {
+    expect(shouldShowProjectsTrayAlert([{ fetchFailed: false }, { fetchFailed: true }], 0)).toBe(
+      true,
+    );
   });
 
-  it('取得の失敗もボード外のブロッカーも無ければ、カードが 0 件でも偽（警告だけでは出さない）', () => {
-    expect(
-      shouldShowProjectsTrayAlert(
-        [
-          { fetchFailed: false, cards: [] },
-          { fetchFailed: false, cards: [taskCard] },
-        ],
-        0,
-      ),
-    ).toBe(false);
+  it('取得の失敗が無ければ偽（警告だけでは出さない）', () => {
+    expect(shouldShowProjectsTrayAlert([{ fetchFailed: false }, { fetchFailed: false }], 0)).toBe(
+      false,
+    );
   });
 
   it('1 件以上あるときは、全体のエラー件数だけでは真にならない', () => {
-    expect(shouldShowProjectsTrayAlert([{ fetchFailed: false, cards: [] }], 2)).toBe(false);
+    expect(shouldShowProjectsTrayAlert([{ fetchFailed: false }], 2)).toBe(false);
   });
 
-  it('プロジェクト 0 件で全体のエラーがあれば真、無ければ偽（ADR-0046）', () => {
+  it('プロジェクト 0 件で全体のエラーがあれば真、無ければ偽（ADR-0071）', () => {
     expect(shouldShowProjectsTrayAlert([], 1)).toBe(true);
     expect(shouldShowProjectsTrayAlert([], 0)).toBe(false);
-  });
-});
-
-function withBlockers(base: Card, blockers: BlockerView[]): Card {
-  return { ...base, openBlockers: blockers };
-}
-
-function blockerOf(repo: string, number: number, place: BlockerView['place']): BlockerView {
-  return { key: `${repo}#${number}`, repo, number, title: null, place };
-}
-
-// ADR-0030
-describe('markOffBoardBlockers', () => {
-  const base = card('me/app#1', 'me/app', 'waiting');
-
-  it('プロジェクトに無いリポジトリの external を offBoard にする', () => {
-    const [out] = markOffBoardBlockers(
-      [withBlockers(base, [blockerOf('other/x', 5, 'external')])],
-      ['me/app'],
-    );
-    expect(out?.openBlockers[0]?.place).toBe('offBoard');
-  });
-
-  it('プロジェクトのリポジトリにある external（100 件超で漏れたもの）は external のまま', () => {
-    const [out] = markOffBoardBlockers(
-      [withBlockers(base, [blockerOf('me/app', 150, 'external')])],
-      ['me/app'],
-    );
-    expect(out?.openBlockers[0]?.place).toBe('external');
-  });
-
-  it('大文字小文字だけ違うリポジトリは offBoard にならない', () => {
-    const [out] = markOffBoardBlockers(
-      [withBlockers(base, [blockerOf('Me/App', 150, 'external')])],
-      ['me/app'],
-    );
-    expect(out?.openBlockers[0]?.place).toBe('external');
-  });
-
-  it('external 以外（ステージ・unknown・closed）は変えない', () => {
-    const blockers = [
-      blockerOf('other/x', 1, 'ready'),
-      blockerOf('other/x', 2, 'unknown'),
-      blockerOf('other/x', 3, 'closed'),
-    ];
-    const [out] = markOffBoardBlockers([withBlockers(base, blockers)], ['me/app']);
-    expect(out?.openBlockers.map((b) => b.place)).toEqual(['ready', 'unknown', 'closed']);
-  });
-
-  it('入力のカードを書き換えない', () => {
-    const input = withBlockers(base, [blockerOf('other/x', 5, 'external')]);
-    markOffBoardBlockers([input], ['me/app']);
-    expect(input.openBlockers[0]?.place).toBe('external');
-  });
-});
-
-// ADR-0030
-describe('countOffBoardBlockerCards', () => {
-  const base = card('me/app#1', 'me/app', 'waiting');
-
-  it('offBoard のブロッカーを持つカードの枚数を数える（1 枚に複数あっても 1）', () => {
-    const cards = [
-      withBlockers(base, [blockerOf('o/x', 1, 'offBoard'), blockerOf('o/x', 2, 'offBoard')]),
-      withBlockers(base, [blockerOf('o/x', 3, 'external')]),
-      base,
-      withBlockers(base, [blockerOf('o/x', 4, 'offBoard')]),
-    ];
-    expect(countOffBoardBlockerCards(cards)).toBe(2);
-  });
-
-  it('0 枚なら 0', () => {
-    expect(countOffBoardBlockerCards([])).toBe(0);
-  });
-});
-
-// ADR-0030
-describe('buildProjectErrors', () => {
-  const input = { statusError: null, fetchErrors: [], conflictCount: 0, lookupOverflow: 0 };
-  const offCard = withBlockers(card('me/app#1', 'me/app', 'waiting'), [
-    blockerOf('o/x', 1, 'offBoard'),
-  ]);
-
-  it('ボード外のブロッカーのあるカードの件数をエラー欄に足す', () => {
-    expect(buildProjectErrors(input, [offCard, offCard])).toEqual([
-      { repo: null, message: 'ボード外のブロッカーがあるカードが 2 件あります。' },
-    ]);
-  });
-
-  it('既存のエラーの後ろに足す', () => {
-    const errors = buildProjectErrors({ ...input, conflictCount: 1 }, [offCard]);
-    expect(errors).toHaveLength(2);
-    expect(errors[1]?.message).toContain('1 件');
-  });
-
-  it('ボード外のブロッカーが無ければ足さない', () => {
-    expect(buildProjectErrors(input, [card('me/app#1', 'me/app', 'ready')])).toEqual([]);
-  });
-
-  it('致命的エラーの回は件数を足さず、そのエラーだけを返す', () => {
-    const statusError = { repo: null, message: 'gh が未ログイン' };
-    expect(buildProjectErrors({ ...input, statusError }, [offCard])).toEqual([statusError]);
-  });
-});
-
-// ADR-0046, ADR-0030
-describe('shouldShowProjectsTrayAlert（ボード外のブロッカー）', () => {
-  it('取得に成功していても、ボード外のブロッカーのカードがあれば真', () => {
-    const off = withBlockers(card('me/app#1', 'me/app', 'waiting'), [
-      blockerOf('o/x', 1, 'offBoard'),
-    ]);
-    expect(shouldShowProjectsTrayAlert([{ fetchFailed: false, cards: [off] }], 0)).toBe(true);
-  });
-
-  it('external のブロッカーだけなら偽', () => {
-    const ext = withBlockers(card('me/app#1', 'me/app', 'waiting'), [
-      blockerOf('me/app', 150, 'external'),
-    ]);
-    expect(shouldShowProjectsTrayAlert([{ fetchFailed: false, cards: [ext] }], 0)).toBe(false);
   });
 });

@@ -180,7 +180,7 @@ function migrateV2(db: Db): void {
 /**
  * 版 3: ステージに releaseWait を足し、assigned を無くして ready にまとめる。archived_tasks は変えない。
  * 移行中は外部キーの検査が止まっているので、tasks を書き換えてから stages の assigned を消す。
- * last_computed_stage も書き換えて、次の計算で「変わった」とみなされないようにする（ADR-0065）
+ * last_computed_stage も書き換えて、次の計算で「変わった」とみなされないようにする（ADR-0069）
  */
 function migrateV3(db: Db): void {
   db.exec("INSERT INTO stages (name) VALUES ('releaseWait')");
@@ -189,10 +189,22 @@ function migrateV3(db: Db): void {
   db.exec("DELETE FROM stages WHERE name = 'assigned'");
 }
 
+/**
+ * 版 4: ステージに backlog を足し、waiting を無くして ready にまとめる。archived_tasks は変えない。
+ * 順序と last_computed_stage を書き換える理由は版 3 の段と同じ
+ */
+function migrateV4(db: Db): void {
+  db.exec("INSERT INTO stages (name) VALUES ('backlog')");
+  db.exec("UPDATE tasks SET stage = 'ready' WHERE stage = 'waiting'");
+  db.exec("UPDATE tasks SET last_computed_stage = 'ready' WHERE last_computed_stage = 'waiting'");
+  db.exec("DELETE FROM stages WHERE name = 'waiting'");
+}
+
 const MIGRATIONS: ReadonlyArray<Migration> = [
   { run: createV1 },
   { run: migrateV2 },
   { run: migrateV3 },
+  { run: migrateV4 },
 ];
 
 /** 起動時の突き合わせ用。stages テーブルの中身を返す */
@@ -222,7 +234,7 @@ export interface ImportTasksResult {
 export interface TaskStore {
   /** 未完了のタスクを id 順に返す */
   list(projectId: number): TaskRecord[];
-  /** 新規タスクを「着手可能」で作り、id を返す */
+  /** 新規タスクを「バックログ」で作り、id を返す */
   create(projectId: number, title: string): number;
   rename(projectId: number, id: number, title: string): void;
   /** 手動のステージ変更。stage だけを更新する */
@@ -508,7 +520,7 @@ export function openTaskStore(db: Db): TaskStore {
       return out;
     },
     create(projectId: number, title: string): number {
-      const res = insert.run(projectId, title, 'ready', '', new Date().toISOString());
+      const res = insert.run(projectId, title, 'backlog', '', new Date().toISOString());
       return Number(res.lastInsertRowid);
     },
     rename(projectId: number, id: number, title: string): void {

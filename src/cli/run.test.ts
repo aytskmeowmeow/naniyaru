@@ -275,15 +275,16 @@ describe('CLI unit tests', () => {
     });
     servers.push(server);
 
-    // task create（既定 ready + --issue）
+    // task create（既定 backlog + --issue）。着手前に入らないので suppressReady は送らない
     const r1 = await run(['task', 'create', 't1', '--issue', 'me/r#1']);
     expect(r1.exitCode).toBe(0);
-    expect(parseJson(r1.stdout)).toMatchObject({ data: { notified: true } });
+    expect(parseJson(r1.stdout)).toMatchObject({
+      data: { notified: true, task: { stage: 'backlog' } },
+    });
     expect(received[0]).toEqual({
       kind: 'reload',
       projectIds: [p.id],
       refreshProjectIds: [p.id],
-      suppressReady: [{ projectId: p.id, op: { kind: 'create', id: 1 } }],
       suppressLinkTaskIds: [{ projectId: p.id, taskId: 1 }],
     });
 

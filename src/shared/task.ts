@@ -1,7 +1,6 @@
 import { issueKey, parseGithubRef, REPO_NAME_RE } from './parse';
 import { decideStage } from './stage';
 import type {
-  BlockerView,
   Card,
   ComputedIssue,
   IssueKey,
@@ -109,7 +108,7 @@ export interface TaskStageInput {
   /** 紐づけ PR の状態。取得できていなければ null */
   linkedPr: LinkedPrView | null;
   /** 紐づけ Issue がボード上（open 一覧にある）ときのカード */
-  issueCard: Pick<ComputedIssue, 'openBlockers' | 'labels' | 'assignees' | 'prs'> | null;
+  issueCard: Pick<ComputedIssue, 'labels' | 'assignees' | 'prs'> | null;
   /** その回にどれかのリポジトリで PR 一覧の取得に失敗した */
   prListFailed: boolean;
   inProgressLabel: string;
@@ -117,7 +116,7 @@ export interface TaskStageInput {
 
 /**
  * 紐づけ Issue / PR から計算するステージ。
- * 状態が分からなければ 'unknown'。紐づけ Issue が open なら依存関係などから決める。
+ * 状態が分からなければ 'unknown'。紐づけ Issue が open なら PR と作業中ラベルから決める。
  * Issue なし、または Issue が closed なら、紐づけ PR が open で「マージ待ち」、merged で「リリース待ち」、
  * それ以外は null。
  */
@@ -129,12 +128,11 @@ export function computeTaskStage(input: TaskStageInput): ComputedStage {
   const prOpen = linkedPr?.state === 'OPEN';
 
   if (issue && linkedIssue?.state === 'OPEN') {
-    // open なのにボード上にない（open 一覧に入らなかった）Issue は、ブロッカーが分からない
+    // open なのにボード上にない（open 一覧に入らなかった）Issue は、ラベルや PR が分からない
     if (!issueCard) return 'unknown';
     const prKeys = new Set<IssueKey>(issueCard.prs.map((p) => issueKey(p.repo, p.number)));
     if (linkedPr && prOpen) prKeys.add(issueKey(linkedPr.repo, linkedPr.number));
     return decideStage({
-      openBlockerCount: issueCard.openBlockers.length,
       prCount: prKeys.size,
       hasInProgressLabel: issueCard.labels.includes(input.inProgressLabel),
     });
@@ -152,8 +150,23 @@ export interface ReconcileResult {
 }
 
 /**
+ * 「バックログ」は何を作るかが決まっていない状態で、GitHub からは決まったかどうかが分からないので、
+ * 計算ステージが「着手前」の間は列を動かさず、矛盾にもしない
+ */
+function staysInBacklog(stage: Stage, computed: ComputedStage): boolean {
+  return stage === 'backlog' && computed === 'ready';
+}
+
+/** インポートするタスクの列。「作業中」「マージ待ち」などはその列、「着手前」か計算できないときはバックログ */
+export function importInitialStage(computed: ComputedStage): Stage {
+  if (computed === null || computed === 'unknown' || computed === 'ready') return 'backlog';
+  return computed;
+}
+
+/**
  * ポーリングで計算ステージが前回と変わったときだけ、保存済みステージを上書きする。
- * 'unknown' のときは何もしない。計算ステージなし（null）に変わったときは last だけ更新する。
+ * 'unknown' のときは何もしない。計算ステージなし（null）に変わったときと、
+ * 「バックログ」のタスクが「着手前」に変わったときは last だけ更新する。
  */
 export function reconcileStage(
   task: Pick<TaskRecord, 'stage' | 'lastComputedStage'>,
@@ -166,7 +179,7 @@ export function reconcileStage(
   };
   if (computed === 'unknown') return unchanged;
   if (computed === task.lastComputedStage) return unchanged;
-  const stage = computed ?? task.stage;
+  const stage = staysInBacklog(task.stage, computed) ? task.stage : (computed ?? task.stage);
   return {
     stage,
     lastComputedStage: computed,
@@ -174,9 +187,10 @@ export function reconcileStage(
   };
 }
 
-/** 計算ステージが 5 値のどれかで、保存済みステージと違う */
+/** 計算ステージがあり、保存済みステージと違う（「バックログ」と計算「着手前」の組は除く） */
 export function isConflict(stage: Stage, computed: ComputedStage): boolean {
-  return computed !== null && computed !== 'unknown' && computed !== stage;
+  if (computed === null || computed === 'unknown') return false;
+  return computed !== stage && !staysInBacklog(stage, computed);
 }
 
 /** 紐づけ Issue が closed、または紐づけ PR が merged / closed */
@@ -277,13 +291,12 @@ function stageOrder(s: Stage): number {
 
 /**
  * タスクのカードだけを並べたボードを作る。タスクになっていない Issue はカードにしない。
- * Issue を紐づけたタスクのカードには、その Issue の情報（ラベル・担当者・ブロッカー・PR など）を載せる。
+ * Issue を紐づけたタスクのカードには、その Issue の情報（ラベル・担当者・PR など）を載せる。
  */
 export function buildBoard(input: BuildBoardInput): Card[] {
   const issueByKey = new Map<IssueKey, ComputedIssue>();
   for (const i of input.issues) issueByKey.set(i.key, i);
 
-  const taskStageByIssue = new Map<IssueKey, Stage>();
   const cards: Card[] = [];
 
   for (const task of input.tasks) {
@@ -293,8 +306,6 @@ export function buildBoard(input: BuildBoardInput): Card[] {
     const linkedIssue = issueK ? (input.linkedIssues.get(issueK) ?? null) : null;
     const linkedPr = prK ? (input.linkedPrs.get(prK) ?? null) : null;
     const computed = stageOf(input.computed, task.id);
-
-    if (issueCard) taskStageByIssue.set(issueCard.key, task.stage);
 
     const view: TaskView = {
       id: task.id,
@@ -325,28 +336,13 @@ export function buildBoard(input: BuildBoardInput): Card[] {
       stage: task.stage,
       labels: issueCard?.labels ?? [],
       assignees: issueCard?.assignees ?? [],
-      openBlockers: issueCard?.openBlockers ?? [],
-      blocking: issueCard?.blocking ?? [],
       // 紐づけ PR が closing PR にも入っているときは、紐づけ PR の欄にだけ出す
       prs: (issueCard?.prs ?? []).filter((p) => issueKey(p.repo, p.number) !== prK),
       goal: issueCard?.goal ?? null,
-      inCycle: issueCard?.inCycle ?? false,
-      depSource: issueCard?.depSource ?? 'github',
     });
   }
 
-  // 紐づけた Issue をブロッカー / 待たせているタスクとして出すときの現在位置は、タスクのステージにする
-  const relocate = (c: Card): Card => {
-    if (taskStageByIssue.size === 0) return c;
-    const fix = (b: BlockerView): BlockerView => {
-      const s = taskStageByIssue.get(b.key);
-      return s ? { ...b, place: s } : b;
-    };
-    return { ...c, openBlockers: c.openBlockers.map(fix), blocking: c.blocking.map(fix) };
-  };
-
-  const placed = cards.map(relocate);
-  placed.sort(
+  cards.sort(
     (a, b) =>
       stageOrder(a.stage) - stageOrder(b.stage) ||
       Number(isCardMergeable(b)) - Number(isCardMergeable(a)) ||
@@ -355,5 +351,5 @@ export function buildBoard(input: BuildBoardInput): Card[] {
       (a.number ?? 0) - (b.number ?? 0) ||
       a.task.id - b.task.id,
   );
-  return placed;
+  return cards;
 }

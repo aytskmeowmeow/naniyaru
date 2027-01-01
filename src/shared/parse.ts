@@ -27,34 +27,6 @@ export function parseGithubRef(text: string, kind: 'issue' | 'pr'): IssueRef | n
   return { repo, number };
 }
 
-const BLOCKED_BY_LINE_RE = /^[\s>*_-]*blocked by\b[\s:*_]*(.*)$/gim;
-const ISSUE_REF_RE = /(?:([A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+))?#(\d+)/g;
-
-/**
- * Issue 本文の「Blocked by #12, owner/repo#3」行からブロッカーを取り出す（フォールバック用）。
- * リポジトリ省略時は defaultRepo とみなす。重複と自己参照は除く。
- */
-export function parseBlockedByLines(
-  body: string,
-  defaultRepo: string,
-  selfNumber: number,
-): IssueRef[] {
-  const refs: IssueRef[] = [];
-  const seen = new Set<IssueKey>([issueKey(defaultRepo, selfNumber)]);
-  for (const line of body.matchAll(BLOCKED_BY_LINE_RE)) {
-    const rest = line[1] ?? '';
-    for (const m of rest.matchAll(ISSUE_REF_RE)) {
-      const repo = m[1] ?? defaultRepo;
-      const number = Number(m[2]);
-      const key = issueKey(repo, number);
-      if (!Number.isSafeInteger(number) || seen.has(key)) continue;
-      seen.add(key);
-      refs.push({ repo, number });
-    }
-  }
-  return refs;
-}
-
 const HEADING_RE = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
 
 /**
