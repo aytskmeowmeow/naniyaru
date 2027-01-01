@@ -104,7 +104,7 @@ git push origin release/next
 - CLI: `npm run cli -- --data-dir <同じディレクトリ> ...`
 
 1. `npm test` と `npm run build` が通る（ステージ計算・DB の移行・別リポジトリ・CLI・lint ルールのケースを含む）
-2. `npm run dev` で起動すると、メニューバーに「着手 N」が出る（N は「着手前」の件数）
+2. `npm run dev` で起動すると、メニューバーに「着手 N」が出る（N は「着手前」にあってブロック中でない件数）
    - メニューバーの項目をクリックすると最後に開いたウィンドウが開閉し、右クリックでプロジェクト一覧・「新しいプロジェクト…」・「今すぐ更新」・バージョン表示・アップデート操作・「終了」が出る
    - `Cmd+Shift+T`（`shortcut`）でウィンドウを呼び出せる
 3. 紐づけ: タスクを作り、カードの「編集」から開く編集モーダルで対象リポジトリの Issue を紐づける
@@ -123,6 +123,11 @@ git push origin release/next
    - 関連リンク（最大 5 件、`https://` のみ、ラベル省略時はホスト名表示）を追加・編集・削除でき、アプリを再起動してもメモと関連リンクが残っている
 9. CLI 連携: `npm run build` 後、`npm run cli -- status` やタスクの作成・更新を実行すると、起動中のアプリのボードへ即時反映される
 10. エラー表示: `config.json` を壊す、ネットワークを切る、`gh auth logout` すると、画面上部にエラーが出てメニューバーが「着手 !」になる（`config.json` を消してもエラーにはならず、既定値で動く）
+11. ブロック: 「着手前」にタスクを 2 つ用意し、片方の編集モーダルの「依存関係」で、もう片方を相手に追加する
+    - 追加した側のカードがグレーになって「ブロック中」のバッジが出て、「着手 N」が 1 減る
+    - 相手の編集モーダルで、最初のタスクを相手に追加すると、循環になる理由が出て登録されない
+    - 相手を「リリース待ち」に移すか完了にすると、ブロックが外れて「着手 N」が戻る（通知は出ない）
+    - `npm run cli -- task show <id>` の出力に `blocked` と `dependencies` が出る
 
 ## 設計メモ
 
@@ -137,7 +142,7 @@ src/
     config.ts       config.json の読み込みと検証（無いときは既定値）
     windows.ts      プロジェクトごとのウィンドウと作成画面、Dock の出し入れ
     appMenu.ts      アプリメニュー
-    db.ts           プロジェクト・タスク・メモ・関連リンク・app_state（SQLite）
+    db.ts           プロジェクト・タスク・メモ・関連リンク・依存関係・app_state（SQLite）
     autoUpdate.ts   更新確認・ダウンロード・入れ替えの状態遷移
     updater.ts      リリース取得・SHA-256 / codesign / バンドル検証・.app 入れ替え
     reloadServer.ts CLI からのリロード通知を受け取る Unix ドメインソケットサーバー
@@ -157,6 +162,7 @@ src/
     stage.ts        ステージ計算（純粋関数）
     parse.ts        リポジトリ/参照パース・ゴールの抽出・URL 判定
     task.ts / taskOps.ts / taskUrl.ts
+    dependency.ts   依存関係の判定（ブロック・循環・選択肢）
     project.ts / projectForm.ts
     version.ts
   cli/              同梱 CLI（ローカル SQLite 直接読み書き）
