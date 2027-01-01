@@ -91,6 +91,7 @@ function rows(): number[][] {
   }
 }
 
+// ADR-0078
 describe('依存関係の付け外し: CLI（受け入れ）', () => {
   it('AC-12 (JSON): 付け外しと、一覧・詳細の出力', async () => {
     const a = addTask('A');

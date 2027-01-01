@@ -46,6 +46,7 @@ function board(tasks: TaskRecord[], opts: BoardOptions = {}): Card[] {
 }
 
 describe('ブロック中の判定（受け入れ）', () => {
+  // ADR-0074
   it('AC-7: 「リリース待ち」でも完了でもない相手が 1 件でもあればブロック中', () => {
     const cases: [string, TaskDependency[], boolean][] = [
       ['(a) 相手なし', [], false],
@@ -70,6 +71,7 @@ describe('ブロック中の判定（受け入れ）', () => {
     }
   });
 
+  // ADR-0074, ADR-0076
   it('AC-9: ブロックの有無で、並び順・ステージ・計算ステージ・矛盾は変わらない', () => {
     const mergeablePr: LinkedPrView = {
       repo: REPO,
@@ -124,6 +126,7 @@ describe('ブロック中の判定（受け入れ）', () => {
 });
 
 describe('「着手 N」と通知の対象（受け入れ）', () => {
+  // ADR-0023, ADR-0045
   it('AC-10: 「着手前」にあってブロック中でないカードだけを対象にする', () => {
     const tasks = STAGES.flatMap((s, i) => [task(i * 2 + 1, s), task(i * 2 + 2, s)]);
     const cards = board(tasks, {
@@ -139,6 +142,7 @@ describe('「着手 N」と通知の対象（受け入れ）', () => {
     expect(sumReady([{ cards: [{ stage: 'ready' }, { stage: 'ready', blocked: true }] }])).toBe(1);
   });
 
+  // ADR-0045
   it('AC-11: 取得でブロックが外れたときだけ通知し、自分の操作では通知しない', () => {
     /** A（id 1）と B（id 2）のボード。deps が false なら依存関係なし、bDone なら B は完了済み */
     const state = (a: Stage, b: Stage, deps = true, bDone = false): Card[] =>

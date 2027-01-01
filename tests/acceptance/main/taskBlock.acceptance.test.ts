@@ -65,6 +65,7 @@ function expectRejected(res: { ok: true } | { ok: false; reason: string }): void
 }
 
 describe('タスクの依存関係の登録・解除（受け入れ）', () => {
+  // ADR-0075
   it('AC-1: 何件でも登録・解除でき、開き直しても残る', () => {
     const a = tasks.create(p1, 'A');
     const b = tasks.create(p1, 'B');
@@ -93,6 +94,7 @@ describe('タスクの依存関係の登録・解除（受け入れ）', () => {
     expect(rows()).toEqual([[a, c]]);
   });
 
+  // ADR-0075
   it('AC-2: 自分自身・別プロジェクト・登録済み・存在しない相手は拒否する', () => {
     const a = tasks.create(p1, 'A');
     const b = tasks.create(p1, 'B');
@@ -103,6 +105,7 @@ describe('タスクの依存関係の登録・解除（受け入れ）', () => {
     expect(rows()).toEqual([[a, b]]);
   });
 
+  // ADR-0075
   it('AC-3: 循環は何段先でも、完了済みのタスクを通っても拒否する', () => {
     const a = tasks.create(p1, 'A');
     const b = tasks.create(p1, 'B');
@@ -122,6 +125,7 @@ describe('タスクの依存関係の登録・解除（受け入れ）', () => {
     expect(tasks.addDependency(p1, a, d)).toEqual({ ok: true });
   });
 
+  // ADR-0075
   it('AC-4: 別の接続で登録された依存関係も見て、循環を拒否する', () => {
     const a = tasks.create(p1, 'A');
     const b = tasks.create(p1, 'B');
@@ -136,6 +140,7 @@ describe('タスクの依存関係の登録・解除（受け入れ）', () => {
     expect(rows(otherDb)).toEqual([[a, b]]);
   });
 
+  // ADR-0075
   it('AC-5: 完了済みのタスクは相手にできるが、自身の依存関係は変えられない', () => {
     const a = tasks.create(p1, 'A');
     const b = tasks.create(p1, 'B');
@@ -183,6 +188,7 @@ describe('タスクの依存関係の登録・解除（受け入れ）', () => {
     expect(db.pragma('user_version', { simple: true })).toBe(4);
   });
 
+  // ADR-0074
   it('AC-8: 相手が「リリース待ち」に入ると外れ、前の列に戻るとまたブロック中になる', () => {
     const a = tasks.create(p1, 'A');
     const b = tasks.create(p1, 'B');
