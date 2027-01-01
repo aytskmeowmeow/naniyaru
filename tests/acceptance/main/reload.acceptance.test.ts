@@ -3,9 +3,13 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { ReadyNoticeOp } from '../shared/taskOps';
-import { applyReload, type ReloadHandlerDeps } from './reloadHandler';
-import { startReloadServer, type ReloadRequest, type ReloadServer } from './reloadServer';
+import type { ReadyNoticeOp } from '../../../src/shared/taskOps';
+import { applyReload, type ReloadHandlerDeps } from '../../../src/main/reloadHandler';
+import {
+  startReloadServer,
+  type ReloadRequest,
+  type ReloadServer,
+} from '../../../src/main/reloadServer';
 
 let dir: string;
 const servers: ReloadServer[] = [];

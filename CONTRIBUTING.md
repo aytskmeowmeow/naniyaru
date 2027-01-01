@@ -168,7 +168,11 @@ resources/
 scripts/
   check-adr.mjs     ADR 整合チェックスクリプト（npm run lint:adr）
   lint-rules.test.mjs
+tests/
+  acceptance/       受け入れテスト（cli / main / shared は src/ の分け方に合わせる）
 ```
+
+- **テストの置き場所**: 単体テスト（`*.test.ts`）は実装の隣に、受け入れテスト（`*.acceptance.test.ts`）は `tests/acceptance/` に置く。実装するエージェントに受け入れテストを見せないため、`src/` の下には置かない
 
 - **ステージ計算**: `src/shared/stage.ts` の純粋関数で計算する。ブロッカーは GraphQL（`blockedBy` / `blocking`）で取得し、取得できない場合は本文の `Blocked by` 行パースへフォールバックする。紐づく PR は `closingIssuesReferences` で取得し、循環依存は Tarjan 法で検出する。マージ可能判定は CI が `SUCCESS` かつレビューが `APPROVED` かつ `MERGEABLE` のときだけ
 - **CLI とアプリの連携**: CLI はローカル SQLite DB を直接読み書きする。アプリが起動中なら書き込み後に `reloadServer.ts` の Unix ドメインソケット経由でボードへ即時反映する。`.app` 同梱の `resources/cli/naniyaru` は `.app` 内の Electron バイナリを `ELECTRON_RUN_AS_NODE=1` で起動するためシステム Node.js に依存しない

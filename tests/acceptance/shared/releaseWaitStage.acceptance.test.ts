@@ -1,7 +1,7 @@
 // 受け入れテスト: リリース待ちの追加と「Ready（担当者あり）」の廃止（docs/release-wait-stage/acceptance.md の AC-1〜AC-6）
 import { describe, expect, it } from 'vitest';
-import { sumReady } from './project';
-import { computeIssues, newlyReady } from './stage';
+import { sumReady } from '../../../src/shared/project';
+import { computeIssues, newlyReady } from '../../../src/shared/stage';
 import {
   buildBoard,
   completionNotice,
@@ -10,7 +10,7 @@ import {
   reconcileStage,
   type TaskRecord,
   type TaskStageInput,
-} from './task';
+} from '../../../src/shared/task';
 import type {
   ComputedIssue,
   DepRef,
@@ -20,8 +20,8 @@ import type {
   LinkedPrView,
   PrData,
   PrState,
-} from './types';
-import { STAGE_LABEL, STAGES } from './types';
+} from '../../../src/shared/types';
+import { STAGE_LABEL, STAGES } from '../../../src/shared/types';
 
 const REPO = 'acme/app';
 const IN_PROGRESS_LABEL = 'doing';

@@ -4,7 +4,7 @@
 - 決定日: 2026-12-21
 - 出典: docs/projects「config.json の扱い（U1 / U2）」（U1・U2・U22）、docs/default-poll-interval D1・D2（design.md の決定事項）
 - 置き換え元: ADR-0015
-- テスト: 未作成（一部）。既存: `src/main/config.test.ts` の `describe('loadConfig')`、`describe('validateConfig の pollIntervalSec')`、`src/main/config.acceptance.test.ts` の `describe('config.json のポーリング間隔の既定値')`（ファイルが無ければ既定値 `pollIntervalSec: 900` の `ok: true`、`pollIntervalSec` 省略時も `900`、下限 15 秒と明示指定・小数切り捨て・15 未満・非有限・数値以外の検証、`config.example.json` と `README.md` の一致、不正な JSON・不正な値は `ok: false`）。未作成: `labels` / `pollIntervalSec` / `shortcut` / `autoUpdate` がプロジェクトごとではなく全プロジェクトに共通で効くことを確かめるテスト
+- テスト: 未作成（一部）。既存: `src/main/config.test.ts` の `describe('loadConfig')`、`describe('validateConfig の pollIntervalSec')`、`tests/acceptance/main/config.acceptance.test.ts` の `describe('config.json のポーリング間隔の既定値')`（ファイルが無ければ既定値 `pollIntervalSec: 900` の `ok: true`、`pollIntervalSec` 省略時も `900`、下限 15 秒と明示指定・小数切り捨て・15 未満・非有限・数値以外の検証、`config.example.json` と `README.md` の一致、不正な JSON・不正な値は `ok: false`）。未作成: `labels` / `pollIntervalSec` / `shortcut` / `autoUpdate` がプロジェクトごとではなく全プロジェクトに共通で効くことを確かめるテスト
 
 ## 決定
 

@@ -4,7 +4,7 @@
 - 決定日: 2026-12-20
 - 出典: docs/cli D3・D6（design.md の決定事項）
 - 置き換え元: なし
-- テスト: 未作成（一部）。既存: `src/cli/cli.acceptance.test.ts` の `describe('AC-10: リロード通知の自動送信・--no-notify・明示的 reload コマンド')`、`src/main/reload.acceptance.test.ts` の `describe('AC-11: アプリ側リロードハンドラの反映ロジック')`・`describe('AC-17: リロード用 Unix ドメインソケットの権限・古いソケット掃除・異常系応答・後始末')`。未作成: 起動中の Electron アプリ本体での画面・メニューバー・デスクトップ通知の即時反映（手動確認で確認）
+- テスト: 未作成（一部）。既存: `tests/acceptance/cli/cli.acceptance.test.ts` の `describe('AC-10: リロード通知の自動送信・--no-notify・明示的 reload コマンド')`、`tests/acceptance/main/reload.acceptance.test.ts` の `describe('AC-11: アプリ側リロードハンドラの反映ロジック')`・`describe('AC-17: リロード用 Unix ドメインソケットの権限・古いソケット掃除・異常系応答・後始末')`。未作成: 起動中の Electron アプリ本体での画面・メニューバー・デスクトップ通知の即時反映（手動確認で確認）
 
 ## 決定
 

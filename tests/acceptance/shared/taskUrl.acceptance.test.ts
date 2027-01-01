@@ -1,6 +1,6 @@
 // 受け入れテスト: 関連リンクのカードに出す文字（docs/task-links/acceptance.md の AC-12）
 import { describe, expect, it } from 'vitest';
-import { linkDisplayText } from './taskUrl';
+import { linkDisplayText } from '../../../src/shared/taskUrl';
 
 // ADR-0051
 describe('関連リンクの表示の文字（受け入れ）', () => {

@@ -4,9 +4,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { IssueData } from '../shared/types';
-import { openDatabase, openProjectStore, openTaskStore, readStageNames } from './db';
-import { importProjectIssues, type IssueImportSource } from './issueImporter';
+import type { IssueData } from '../../../src/shared/types';
+import {
+  openDatabase,
+  openProjectStore,
+  openTaskStore,
+  readStageNames,
+} from '../../../src/main/db';
+import { importProjectIssues, type IssueImportSource } from '../../../src/main/issueImporter';
 
 const T = '2026-12-28T00:00:00.000Z';
 const NEW_STAGES = ['inProgress', 'mergeWait', 'ready', 'releaseWait', 'waiting'];

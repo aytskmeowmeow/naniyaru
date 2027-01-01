@@ -4,7 +4,7 @@
 - 決定日: 2026-12-20
 - 出典: docs/task-links D11（design.md の決定事項）
 - 置き換え元: なし
-- テスト: 既存。`src/main/taskUrls.acceptance.test.ts` の `it('AC-22: そのタスクに無いリンクの編集は失敗し、削除は成功扱いで何も消さない')`、`src/main/taskUrlStore.test.ts` の `describe('updateUrl')`（そのタスクのリンクでない id は失敗にし、別のタスクのリンクを変えない）と `describe('removeUrl')`（そのタスクのリンクでない id は何も消さずに成功を返す）
+- テスト: 既存。`tests/acceptance/main/taskUrls.acceptance.test.ts` の `it('AC-22: そのタスクに無いリンクの編集は失敗し、削除は成功扱いで何も消さない')`、`src/main/taskUrlStore.test.ts` の `describe('updateUrl')`（そのタスクのリンクでない id は失敗にし、別のタスクのリンクを変えない）と `describe('removeUrl')`（そのタスクのリンクでない id は何も消さずに成功を返す）
 
 ## 決定
 

@@ -4,7 +4,7 @@
 - 決定日: 2026-12-21
 - 出典: docs/cli-skill D1・D2・D3（design.md の決定事項）
 - 置き換え元: なし
-- テスト: 未作成（一部）。既存: `src/main/cliSkill.acceptance.test.ts` の `describe('AC-1: スキルファイルの配置と frontmatter・本文言語')`・`describe('AC-2: electron-builder.yml の extraResources 設定')`・`describe('AC-3: SKILL.md 本文の必須要素・頻出コマンド例・ヘルプ委譲')`・`describe('AC-4: SKILL.md 内のコマンド・オプション・ステージ値・環境変数名の現行 CLI 整合')`・`describe('AC-5: SKILL.md の行数・ハードコード制限と配置分離')`・`describe('AC-6: README.md のスキルセットアップ手順と自動アップデート追従')`。未作成: `npm run dist` で生成される `.app` 内の同梱ファイル一致とシンボリックリンク経由読み取りの自動テスト（ローカル環境で `npm run dist` により確認済み）
+- テスト: 未作成（一部）。既存: `tests/acceptance/main/cliSkill.acceptance.test.ts` の `describe('AC-1: スキルファイルの配置と frontmatter・本文言語')`・`describe('AC-2: electron-builder.yml の extraResources 設定')`・`describe('AC-3: SKILL.md 本文の必須要素・頻出コマンド例・ヘルプ委譲')`・`describe('AC-4: SKILL.md 内のコマンド・オプション・ステージ値・環境変数名の現行 CLI 整合')`・`describe('AC-5: SKILL.md の行数・ハードコード制限と配置分離')`・`describe('AC-6: README.md のスキルセットアップ手順と自動アップデート追従')`。未作成: `npm run dist` で生成される `.app` 内の同梱ファイル一致とシンボリックリンク経由読み取りの自動テスト（ローカル環境で `npm run dist` により確認済み）
 
 ## 決定
 

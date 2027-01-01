@@ -4,7 +4,7 @@
 - 決定日: 2026-12-28
 - 出典: docs/local-tasks「ステージ」（Q3・R3・R5）、docs/release-wait-stage D1・D2・D4・D5・D7（design.md の決定事項）
 - 置き換え元: ADR-0005
-- テスト: 未作成（一部）。`src/shared/releaseWaitStage.acceptance.test.ts` の `it('AC-1: ステージは 5 つで、決めた順と表示名になっている')` と `it('AC-3: 計算ステージが変わったときだけ「リリース待ち」に移り、手動で戻すと矛盾になる')`、`src/cli/releaseWaitStage.acceptance.test.ts` の `describe('リリース待ちのステージ: CLI（受け入れ）')`（CLI で指定できる値）、`src/main/releaseWaitStage.acceptance.test.ts` の `it('AC-7: 版 2 の DB の assigned が ready に移り、ほかのデータは変わらない')`、`src/shared/task.test.ts` の `describe('reconcileStage')`（変わったときだけ上書きする、なし → あり も変わったとみなす、手動の変更は同じ間は尊重する）と `describe('isStage')`、`src/main/db.test.ts` の `describe('ステージの保存（ADR-0065）')`（手動で選んだステージが保存され開き直しても残る、自動の上書きがステージと前回の計算ステージを書く）・`it('版 3 の移行で assigned が ready に移り、stages は新しい 5 つになる（archived_tasks は変えない）')` が確かめている。取得のたびにこの判定を通して保存済みの値を更新する流れ（`src/main/index.ts` の取得処理）を確かめるテストは未作成
+- テスト: 未作成（一部）。`tests/acceptance/shared/releaseWaitStage.acceptance.test.ts` の `it('AC-1: ステージは 5 つで、決めた順と表示名になっている')` と `it('AC-3: 計算ステージが変わったときだけ「リリース待ち」に移り、手動で戻すと矛盾になる')`、`tests/acceptance/cli/releaseWaitStage.acceptance.test.ts` の `describe('リリース待ちのステージ: CLI（受け入れ）')`（CLI で指定できる値）、`tests/acceptance/main/releaseWaitStage.acceptance.test.ts` の `it('AC-7: 版 2 の DB の assigned が ready に移り、ほかのデータは変わらない')`、`src/shared/task.test.ts` の `describe('reconcileStage')`（変わったときだけ上書きする、なし → あり も変わったとみなす、手動の変更は同じ間は尊重する）と `describe('isStage')`、`src/main/db.test.ts` の `describe('ステージの保存（ADR-0065）')`（手動で選んだステージが保存され開き直しても残る、自動の上書きがステージと前回の計算ステージを書く）・`it('版 3 の移行で assigned が ready に移り、stages は新しい 5 つになる（archived_tasks は変えない）')` が確かめている。取得のたびにこの判定を通して保存済みの値を更新する流れ（`src/main/index.ts` の取得処理）を確かめるテストは未作成
 
 ## 決定
 

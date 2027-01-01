@@ -186,7 +186,7 @@ function walkTsFiles(dir, out) {
 
 /**
  * docs/adr/active/ のテスト欄表記、テスト欄が名指ししたテストのテスト側の ADR ID、
- * src/ 内の ADR-xxxx 参照の整合を検査する。
+ * src/ と tests/ 内の ADR-xxxx 参照の整合を検査する。
  * @param {string} rootDir リポジトリルート
  * @returns {string[]} エラーメッセージ一覧（空なら違反なし）
  */
@@ -236,9 +236,9 @@ export function checkAdrConsistency(rootDir) {
     }
   }
 
-  const srcDir = path.join(rootDir, 'src');
   const tsFiles = [];
-  walkTsFiles(srcDir, tsFiles);
+  walkTsFiles(path.join(rootDir, 'src'), tsFiles);
+  walkTsFiles(path.join(rootDir, 'tests'), tsFiles);
   tsFiles.sort();
 
   for (const fullPath of tsFiles) {

@@ -5,8 +5,8 @@ import {
   normalizeImportedTitle,
   parseImportInput,
   validateImportRepos,
-} from './issueImport';
-import { readyKeysToSuppress } from './taskOps';
+} from '../../../src/shared/issueImport';
+import { readyKeysToSuppress } from '../../../src/shared/taskOps';
 
 // ADR-0064
 describe('Issue インポート: タイトル正規化（受け入れ）', () => {

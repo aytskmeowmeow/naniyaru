@@ -4,8 +4,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { startReloadServer, type ReloadRequest, type ReloadServer } from '../main/reloadServer';
-import { runCli, type CliRunOptions, type CliRunResult } from './run';
+import {
+  startReloadServer,
+  type ReloadRequest,
+  type ReloadServer,
+} from '../../../src/main/reloadServer';
+import { runCli, type CliRunOptions, type CliRunResult } from '../../../src/cli/run';
 
 let tmpRoot: string;
 let dataDir: string;
@@ -1142,7 +1146,7 @@ describe('AC-13: プロジェクトの指定と自動解決', (): void => {
 // ADR-0056
 describe('AC-14: 出力形式・終了コード・グローバルオプション配置・status・--help・--version', (): void => {
   it('JSON / text / オプション優先・前後配置・未知入力・status 5分岐・help / version を満たす', async (): Promise<void> => {
-    const pkgRaw = fs.readFileSync(path.resolve(__dirname, '../../package.json'), 'utf8');
+    const pkgRaw = fs.readFileSync(path.resolve(__dirname, '../../../package.json'), 'utf8');
     const pkgVersion = getString(parseJson(pkgRaw), 'version');
 
     // 5. DB 未作成時の --help / -h / task --help / --version / -v（DB を作らない）

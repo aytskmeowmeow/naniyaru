@@ -163,6 +163,24 @@ describe('ESLint: local/require-disable-description', () => {
   });
 });
 
+describe('ESLint: tests/ への適用', () => {
+  it('tests/ の下のファイルにも src/ と同じ型のルールが効く', async () => {
+    const messages = await lintTs(
+      [
+        'export function f(v: unknown) {',
+        '  return v as string;',
+        '}',
+        'export const a: any = 1;',
+      ].join('\n'),
+      'tests/acceptance/main/__lint_sample__.ts',
+    );
+    const ruleIds = messages.map((m) => m.ruleId);
+    expect(ruleIds).toContain('@typescript-eslint/explicit-function-return-type');
+    expect(ruleIds).toContain('@typescript-eslint/consistent-type-assertions');
+    expect(ruleIds).toContain('@typescript-eslint/no-explicit-any');
+  });
+});
+
 const tempDirs = [];
 
 function createTempRepo() {
@@ -245,6 +263,20 @@ describe('checkAdrConsistency (scripts/check-adr.mjs)', () => {
     expect(errors[0]).toContain('ny-adr');
     expect(errors[1]).toContain('src/shared/stale.test.ts:3');
     expect(errors[1]).toContain('ADR-9999');
+  });
+
+  it('tests/ 内で active に存在しない ADR ID を参照していると検出する', () => {
+    const dir = createTempRepo();
+    fs.mkdirSync(path.join(dir, 'tests', 'acceptance', 'main'), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, 'tests', 'acceptance', 'main', 'stale.acceptance.test.ts'),
+      '// ADR-9999\n',
+    );
+
+    const errors = checkAdrConsistency(dir);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('tests/acceptance/main/stale.acceptance.test.ts:1');
+    expect(errors[0]).toContain('ADR-9999');
   });
 });
 

@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { loadConfig, validateConfig } from './config';
+import { loadConfig, validateConfig } from '../../../src/main/config';
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -69,7 +69,7 @@ describe('config.json のポーリング間隔の既定値', (): void => {
   });
 
   it('AC-4: config.example.json と README.md の pollIntervalSec が 900 になっている', (): void => {
-    const repoRoot = path.resolve(__dirname, '../..');
+    const repoRoot = path.resolve(__dirname, '../../..');
     const exampleRaw = readFileSync(path.join(repoRoot, 'config.example.json'), 'utf8');
     const exampleParsed: unknown = JSON.parse(exampleRaw);
     expect(isRecord(exampleParsed)).toBe(true);
