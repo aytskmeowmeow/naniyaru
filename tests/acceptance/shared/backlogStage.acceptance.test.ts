@@ -1,7 +1,7 @@
 // 受け入れテスト: 「待機」の廃止・バックログの追加・GitHub の blocked by の撤去（docs/backlog-and-block/acceptance.md の AC-1・AC-2・AC-4〜AC-7）
 import { describe, expect, it } from 'vitest';
-import { shouldShowProjectsTrayAlert, sumReady } from './project';
-import { computeIssues, newlyReady } from './stage';
+import { shouldShowProjectsTrayAlert, sumReady } from '../../../src/shared/project';
+import { computeIssues, newlyReady } from '../../../src/shared/stage';
 import {
   buildBoard,
   computeTaskStage,
@@ -10,7 +10,7 @@ import {
   type ComputedStage,
   type TaskRecord,
   type TaskStageInput,
-} from './task';
+} from '../../../src/shared/task';
 import type {
   Card,
   ComputedIssue,
@@ -21,8 +21,8 @@ import type {
   PrData,
   PrState,
   Stage,
-} from './types';
-import { STAGE_LABEL, STAGES } from './types';
+} from '../../../src/shared/types';
+import { STAGE_LABEL, STAGES } from '../../../src/shared/types';
 
 const REPO = 'acme/app';
 const IN_PROGRESS_LABEL = 'doing';

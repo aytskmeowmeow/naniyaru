@@ -4,7 +4,7 @@
 - 決定日: 2026-12-28
 - 出典: docs/db-review「ステージのマスタテーブル」、docs/release-wait-stage D1（design.md の決定事項）、docs/release-wait-stage「DB」
 - 置き換え元: ADR-0033
-- テスト: 既存。`src/main/db.test.ts` の `describe('stages マスタ（ADR-0068）')`（新しい空の DB に 5 つのステージが入る、`tasks.stage` / `last_computed_stage` に `stages` に無い値を入れると外部キー違反になる、使用中のステージの削除が拒否される、`archived_tasks` の `stage` / `last_computed_stage` には外部キーが付かない）と `it('版 3 の移行で assigned が ready に移り、stages は新しい 5 つになる（archived_tasks は変えない）')`・`it('版 4 の移行で waiting が ready に移り、backlog が増える（archived_tasks は変えない）')`、`src/main/backlogStage.acceptance.test.ts` の `it('AC-10 (a): 新しい DB は版 4 で作られ、ステージは新しい 5 つになる')`、`src/main/releaseWaitStage.acceptance.test.ts` の `it('AC-7: 版 2 の DB の assigned が ready に移り、ほかのデータは変わらない')`（ステージを消す移行でも `archived_tasks` は変わらない）・`it('AC-8 (a): 新しい DB は最新の版で作られ、ステージは新しい 5 つになる')`
+- テスト: 既存。`src/main/db.test.ts` の `describe('stages マスタ（ADR-0068）')`（新しい空の DB に 5 つのステージが入る、`tasks.stage` / `last_computed_stage` に `stages` に無い値を入れると外部キー違反になる、使用中のステージの削除が拒否される、`archived_tasks` の `stage` / `last_computed_stage` には外部キーが付かない）と `it('版 3 の移行で assigned が ready に移り、stages は新しい 5 つになる（archived_tasks は変えない）')`・`it('版 4 の移行で waiting が ready に移り、backlog が増える（archived_tasks は変えない）')`、`tests/acceptance/main/backlogStage.acceptance.test.ts` の `it('AC-10 (a): 新しい DB は版 4 で作られ、ステージは新しい 5 つになる')`、`tests/acceptance/main/releaseWaitStage.acceptance.test.ts` の `it('AC-7: 版 2 の DB の assigned が ready に移り、ほかのデータは変わらない')`（ステージを消す移行でも `archived_tasks` は変わらない）・`it('AC-8 (a): 新しい DB は最新の版で作られ、ステージは新しい 5 つになる')`
 
 ## 決定
 

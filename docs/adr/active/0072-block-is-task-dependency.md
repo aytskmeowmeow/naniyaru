@@ -4,7 +4,7 @@
 - 決定日: 2026-12-29
 - 出典: docs/backlog-and-block D1・D8・D9（design.md の決定事項）
 - 置き換え元: ADR-0030
-- テスト: 未作成（一部）。既存: `src/main/backlogStage.acceptance.test.ts` の `describe('GitHub のブロッカーを使わない（受け入れ）')`（取得とインポートで問い合わせず、計算ステージ・カード・エラーに出てこない）、`src/main/fetcher.test.ts` の `describe('fetchAll の依存関係')`、`src/main/issueImporter.test.ts` の `it('クエリに依存関係の項目を含めない')`。未作成: カードにブロッカーの欄と警告が出ないこと（画面）
+- テスト: 未作成（一部）。既存: `tests/acceptance/main/backlogStage.acceptance.test.ts` の `describe('GitHub のブロッカーを使わない（受け入れ）')`（取得とインポートで問い合わせず、計算ステージ・カード・エラーに出てこない）、`src/main/fetcher.test.ts` の `describe('fetchAll の依存関係')`、`src/main/issueImporter.test.ts` の `it('クエリに依存関係の項目を含めない')`。未作成: カードにブロッカーの欄と警告が出ないこと（画面）
 
 ## 決定
 

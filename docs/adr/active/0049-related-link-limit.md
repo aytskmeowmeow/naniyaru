@@ -4,7 +4,7 @@
 - 決定日: 2026-12-20
 - 出典: docs/task-links D1・D8（design.md の決定事項）、docs/task-links「テストが依存するコードの契約」
 - 置き換え元: なし
-- テスト: 未作成（一部）。`src/main/taskUrls.acceptance.test.ts` の `it('AC-7: 1 タスクに 5 件までで、上限はタスクごと')`、`src/main/taskUrlStore.test.ts` の `describe('addUrl と list の urls')`（6 件目は拒否する、上限は 1 タスクごとに数える）と `describe('removeUrl')`（消した後は上限に空きができる）が保存の側を確かめている。5 件あるときに編集ビューが追加の欄を出さず案内を出すことを確かめるテストは未作成（画面のテストの仕組みが無い）
+- テスト: 未作成（一部）。`tests/acceptance/main/taskUrls.acceptance.test.ts` の `it('AC-7: 1 タスクに 5 件までで、上限はタスクごと')`、`src/main/taskUrlStore.test.ts` の `describe('addUrl と list の urls')`（6 件目は拒否する、上限は 1 タスクごとに数える）と `describe('removeUrl')`（消した後は上限に空きができる）が保存の側を確かめている。5 件あるときに編集ビューが追加の欄を出さず案内を出すことを確かめるテストは未作成（画面のテストの仕組みが無い）
 
 ## 決定
 

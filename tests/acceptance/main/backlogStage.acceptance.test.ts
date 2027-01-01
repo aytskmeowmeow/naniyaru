@@ -4,9 +4,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { computeIssues } from '../shared/stage';
-import { buildBoard, computeTaskStage } from '../shared/task';
-import type { IssueData, PrData } from '../shared/types';
+import { computeIssues } from '../../../src/shared/stage';
+import { buildBoard, computeTaskStage } from '../../../src/shared/task';
+import type { IssueData, PrData } from '../../../src/shared/types';
 import {
   openDatabase,
   openProjectStore,
@@ -14,12 +14,16 @@ import {
   readStageNames,
   type Db,
   type TaskStore,
-} from './db';
-import { fetchAll } from './fetcher';
-import { runGh, type GhResult } from './gh';
-import { importProjectIssues, type IssueImportSource, type RepoImportFetch } from './issueImporter';
+} from '../../../src/main/db';
+import { fetchAll } from '../../../src/main/fetcher';
+import { runGh, type GhResult } from '../../../src/main/gh';
+import {
+  importProjectIssues,
+  type IssueImportSource,
+  type RepoImportFetch,
+} from '../../../src/main/issueImporter';
 
-vi.mock('./gh', () => ({ runGh: vi.fn() }));
+vi.mock('../../../src/main/gh', () => ({ runGh: vi.fn() }));
 
 const T = '2026-12-29T00:00:00.000Z';
 const REPO = 'acme/app';

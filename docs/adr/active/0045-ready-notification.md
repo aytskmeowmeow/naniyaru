@@ -4,7 +4,7 @@
 - 決定日: 2026-12-29
 - 出典: docs/projects「メニューバーと通知」（U18・U28）、docs/local-tasks「メニューバーと通知」（R4）、docs/tasks-only-board D9（design.md の決定事項）、docs/backlog-and-block D4・D6（design.md の決定事項）
 - 置き換え元: ADR-0024
-- テスト: 未作成（一部）。既存: `src/shared/backlogStage.acceptance.test.ts` の `it('AC-6: 「着手 N」と通知の対象は「着手前」のカードだけ')`、`src/shared/taskOps.test.ts` の `describe('readyKeysToSuppress')`（作成・手動で「着手前」へで通知を抑止するカード）、`describe('remainingLinkSuppressed')`（Issue を紐づけたタスクの抑止を、計算ステージが決まるまで続ける）、`describe('Issue の紐づけで着手前に入ったときの通知の抑止')`。未作成: プロジェクトごとに 1 件ずつ出ること、クリックでそのプロジェクトのウィンドウを開いてカードへジャンプすること、Issue を紐づけたときに抑止の対象に入れること（`src/main/index.ts`）
+- テスト: 未作成（一部）。既存: `tests/acceptance/shared/backlogStage.acceptance.test.ts` の `it('AC-6: 「着手 N」と通知の対象は「着手前」のカードだけ')`、`src/shared/taskOps.test.ts` の `describe('readyKeysToSuppress')`（作成・手動で「着手前」へで通知を抑止するカード）、`describe('remainingLinkSuppressed')`（Issue を紐づけたタスクの抑止を、計算ステージが決まるまで続ける）、`describe('Issue の紐づけで着手前に入ったときの通知の抑止')`。未作成: プロジェクトごとに 1 件ずつ出ること、クリックでそのプロジェクトのウィンドウを開いてカードへジャンプすること、Issue を紐づけたときに抑止の対象に入れること（`src/main/index.ts`）
 
 ## 決定
 

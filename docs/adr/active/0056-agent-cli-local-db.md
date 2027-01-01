@@ -4,7 +4,7 @@
 - 決定日: 2026-12-20
 - 出典: docs/cli D1・D2・D4・D7・D9（design.md の決定事項）
 - 置き換え元: なし
-- テスト: 既存。`src/cli/cli.acceptance.test.ts` の `describe('AC-1: プロジェクトの一覧・詳細・作成・改名・リポジトリ追加と削除')`・`describe('AC-3: タスクの一覧（絞り込み）と詳細取得')`・`describe('AC-4: タスクの作成（一括属性指定・バリデーション・トランザクション性）')`・`describe('AC-5: タスクのタイトル変更・ステージ変更・メモ更新・完了と完了済み保護')`・`describe('AC-6: Issue / PR の紐づけ・付け替え・解除')`・`describe('AC-7: タスクの関連リンク（task_urls）の参照・追加・更新・削除と制約')`・`describe('AC-8: 既存 ADR 制約・バリデーション・config.json・ステージ突き合わせの遵守')`・`describe('AC-9: アプリ未起動時のローカル DB 動作と永続化')`・`describe('AC-13: プロジェクトの指定と自動解決')`・`describe('AC-14: 出力形式・終了コード・グローバルオプション配置・status・--help・--version')`・`describe('AC-16: データディレクトリの分離と既定パス')`・`describe('AC-18: メモ本文の不要な非露出')`・`describe('AC-19: 外部コマンド実行時のシェル非経由')`
+- テスト: 既存。`tests/acceptance/cli/cli.acceptance.test.ts` の `describe('AC-1: プロジェクトの一覧・詳細・作成・改名・リポジトリ追加と削除')`・`describe('AC-3: タスクの一覧（絞り込み）と詳細取得')`・`describe('AC-4: タスクの作成（一括属性指定・バリデーション・トランザクション性）')`・`describe('AC-5: タスクのタイトル変更・ステージ変更・メモ更新・完了と完了済み保護')`・`describe('AC-6: Issue / PR の紐づけ・付け替え・解除')`・`describe('AC-7: タスクの関連リンク（task_urls）の参照・追加・更新・削除と制約')`・`describe('AC-8: 既存 ADR 制約・バリデーション・config.json・ステージ突き合わせの遵守')`・`describe('AC-9: アプリ未起動時のローカル DB 動作と永続化')`・`describe('AC-13: プロジェクトの指定と自動解決')`・`describe('AC-14: 出力形式・終了コード・グローバルオプション配置・status・--help・--version')`・`describe('AC-16: データディレクトリの分離と既定パス')`・`describe('AC-18: メモ本文の不要な非露出')`・`describe('AC-19: 外部コマンド実行時のシェル非経由')`
 
 ## 決定
 

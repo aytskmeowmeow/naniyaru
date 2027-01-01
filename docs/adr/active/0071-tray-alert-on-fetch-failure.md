@@ -4,7 +4,7 @@
 - 決定日: 2026-12-29
 - 出典: docs/projects「エラーの表示先」（U7・U14・U20・U23）、「変更履歴」（U14）、docs/tasks-only-board D8、docs/tasks-only-board「基本方針」、docs/backlog-and-block D8（design.md の決定事項）
 - 置き換え元: ADR-0046
-- テスト: 未作成（一部）。既存: `src/shared/backlogStage.acceptance.test.ts` の `it('AC-7: 「着手 !」は取得の失敗と全体のエラーだけで出る')`、`src/shared/project.test.ts` の `describe('shouldShowProjectsTrayAlert')`（取得の失敗で出る、プロジェクトが 0 件のときは全体のエラーで出る）、`src/main/fetcher.test.ts` の `describe('fetchAll の「取得の失敗」（fetchFailed）')`（Issue 一覧・PR 一覧の取得と解釈の失敗）、`describe('fetchAll の紐づけ Issue / PR の個別取得の失敗')`、`describe('fetchAll の警告（取得の失敗に数えない）')`（100 件超・個別取得の上限超えでは「取得の失敗」にならない）。未作成: config.json の読み込みに失敗している間に「!」が出ること（`src/main/index.ts` の `updateTrayTitle`）
+- テスト: 未作成（一部）。既存: `tests/acceptance/shared/backlogStage.acceptance.test.ts` の `it('AC-7: 「着手 !」は取得の失敗と全体のエラーだけで出る')`、`src/shared/project.test.ts` の `describe('shouldShowProjectsTrayAlert')`（取得の失敗で出る、プロジェクトが 0 件のときは全体のエラーで出る）、`src/main/fetcher.test.ts` の `describe('fetchAll の「取得の失敗」（fetchFailed）')`（Issue 一覧・PR 一覧の取得と解釈の失敗）、`describe('fetchAll の紐づけ Issue / PR の個別取得の失敗')`、`describe('fetchAll の警告（取得の失敗に数えない）')`（100 件超・個別取得の上限超えでは「取得の失敗」にならない）。未作成: config.json の読み込みに失敗している間に「!」が出ること（`src/main/index.ts` の `updateTrayTitle`）
 
 ## 決定
 

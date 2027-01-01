@@ -3,8 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { readyKeysToSuppress } from '../shared/taskOps';
-import type { IssueData, PrData } from '../shared/types';
+import { readyKeysToSuppress } from '../../../src/shared/taskOps';
+import type { IssueData, PrData } from '../../../src/shared/types';
 import {
   openDatabase,
   openProjectStore,
@@ -13,15 +13,15 @@ import {
   type ImportTaskItem,
   type ProjectStore,
   type TaskStore,
-} from './db';
-import { runGh, type GhResult } from './gh';
+} from '../../../src/main/db';
+import { runGh, type GhResult } from '../../../src/main/gh';
 import {
   importProjectIssues,
   type IssueImportSource,
   type RepoImportFetch,
-} from './issueImporter';
+} from '../../../src/main/issueImporter';
 
-vi.mock('./gh', () => ({ runGh: vi.fn() }));
+vi.mock('../../../src/main/gh', () => ({ runGh: vi.fn() }));
 
 let dir: string;
 

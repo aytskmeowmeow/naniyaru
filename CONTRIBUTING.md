@@ -166,8 +166,11 @@ resources/
 scripts/
   check-adr.mjs     ADR 整合チェックスクリプト（npm run lint:adr）
   lint-rules.test.mjs
+tests/
+  acceptance/       受け入れテスト（cli / main / shared は src/ の分け方に合わせる）
 ```
 
+- **テストの置き場所**: 単体テスト（`*.test.ts`）は実装の隣に、受け入れテスト（`*.acceptance.test.ts`）は `tests/acceptance/` に置く。実装するエージェントに受け入れテストを見せないため、`src/` の下には置かない
 - **ステージ計算**: `src/shared/stage.ts` の純粋関数で計算する。計算ステージは PR・作業中ラベル・Issue の状態だけで決め、紐づく PR は `closingIssuesReferences` で取得する。「バックログ」は計算ステージには無い列で、「バックログ」のタスクは計算ステージが「着手前」の間は動かさない（`src/shared/task.ts`）。マージ可能判定は CI が `SUCCESS` かつレビューが `APPROVED` かつ `MERGEABLE` のときだけ
 - **CLI とアプリの連携**: CLI はローカル SQLite DB を直接読み書きする。アプリが起動中なら書き込み後に `reloadServer.ts` の Unix ドメインソケット経由でボードへ即時反映する。`.app` 同梱の `resources/cli/naniyaru` は `.app` 内の Electron バイナリを `ELECTRON_RUN_AS_NODE=1` で起動するためシステム Node.js に依存しない
 - **セキュリティ**: `contextIsolation: true` / `nodeIntegration: false` / `sandbox: true`。メインとレンダラーは preload 経由の IPC だけでやり取りし、IPC は送り元を検証する。外部リンクは `https:` だけを `shell.openExternal` で開き、ウィンドウ内の遷移と新規ウィンドウは拒否する

@@ -4,7 +4,7 @@
 - 決定日: 2026-12-29
 - 出典: docs/local-tasks「ステージ」（Q3・R3・R5）、docs/backlog-and-block D5（design.md の決定事項）
 - 置き換え元: なし
-- テスト: 未作成（一部）。`src/shared/backlogStage.acceptance.test.ts` の `it('AC-4: バックログのタスクは「着手前」では動かず、その先に進んだときだけ移る')`（バックログの例外）、`src/shared/task.test.ts` の `describe('isConflict')`（計算ステージが違えば矛盾、計算ステージなし・状態不明は矛盾でない、バックログの例外）、`describe('buildBoard')` の矛盾の有無、`src/shared/taskOps.test.ts` の `describe('buildBoardErrors')`（矛盾の件数をエラー欄に出す、0 件は出さない）が確かめている。カードに警告を出す画面の表示は未作成
+- テスト: 未作成（一部）。`tests/acceptance/shared/backlogStage.acceptance.test.ts` の `it('AC-4: バックログのタスクは「着手前」では動かず、その先に進んだときだけ移る')`（バックログの例外）、`src/shared/task.test.ts` の `describe('isConflict')`（計算ステージが違えば矛盾、計算ステージなし・状態不明は矛盾でない、バックログの例外）、`describe('buildBoard')` の矛盾の有無、`src/shared/taskOps.test.ts` の `describe('buildBoardErrors')`（矛盾の件数をエラー欄に出す、0 件は出さない）が確かめている。カードに警告を出す画面の表示は未作成
 
 ## 決定
 

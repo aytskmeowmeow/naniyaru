@@ -4,7 +4,7 @@
 - 決定日: 2026-12-29
 - 出典: docs/projects「メニューバーと通知」、docs/local-tasks「メニューバーと通知」（R4）、docs/tasks-only-board D7（design.md の決定事項）、docs/backlog-and-block D6・D11（design.md の決定事項）
 - 置き換え元: なし
-- テスト: 未作成（一部）。既存: `src/shared/backlogStage.acceptance.test.ts` の `it('AC-6: 「着手 N」と通知の対象は「着手前」のカードだけ')`、`src/shared/project.test.ts` の `describe('sumReady')`（複数プロジェクトの「着手前」のカードの合計、バックログは含めない）。未作成: ツールチップの文言（`src/main/index.ts`）
+- テスト: 未作成（一部）。既存: `tests/acceptance/shared/backlogStage.acceptance.test.ts` の `it('AC-6: 「着手 N」と通知の対象は「着手前」のカードだけ')`、`src/shared/project.test.ts` の `describe('sumReady')`（複数プロジェクトの「着手前」のカードの合計、バックログは含めない）。未作成: ツールチップの文言（`src/main/index.ts`）
 
 ## 決定
 

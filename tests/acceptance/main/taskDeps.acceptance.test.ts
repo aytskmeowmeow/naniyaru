@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { openDatabase, openProjectStore, openTaskStore, type Db } from './db';
+import { openDatabase, openProjectStore, openTaskStore, type Db } from '../../../src/main/db';
 
 const T = '2026-12-20T00:00:00.000Z';
 

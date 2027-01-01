@@ -4,7 +4,7 @@
 - 決定日: 2026-12-29
 - 出典: docs/backlog-and-block D4（design.md の決定事項）、docs/backlog-and-block「新しいタスク」
 - 置き換え元: なし
-- テスト: 既存。`src/main/backlogStage.acceptance.test.ts` の `describe('新しいタスクの初期ステージ（受け入れ）')`、`src/cli/backlogStage.acceptance.test.ts` の `it('AC-8 (b)(c): --stage なしは「バックログ」、--stage ready は「着手前」で作る')`、`src/shared/task.test.ts` の `describe('importInitialStage')`
+- テスト: 既存。`tests/acceptance/main/backlogStage.acceptance.test.ts` の `describe('新しいタスクの初期ステージ（受け入れ）')`、`tests/acceptance/cli/backlogStage.acceptance.test.ts` の `it('AC-8 (b)(c): --stage なしは「バックログ」、--stage ready は「着手前」で作る')`、`src/shared/task.test.ts` の `describe('importInitialStage')`
 
 ## 決定
 

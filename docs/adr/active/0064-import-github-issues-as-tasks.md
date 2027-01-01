@@ -4,7 +4,7 @@
 - 決定日: 2026-12-29
 - 出典: docs/import-issues D1・D2・D3・D4・D5・D6・D7・D8・D9（design.md の決定事項）、docs/backlog-and-block D4・D8（design.md の決定事項）
 - 置き換え元: なし
-- テスト: 未作成（一部）。`src/shared/issueImport.acceptance.test.ts` の `describe('Issue インポート: タイトル正規化（受け入れ）')`・`describe('Issue インポート: 対象リポジトリと IPC 入力の検証（受け入れ）')`・`describe('Issue インポート: 通知抑止キー生成とトースト文言（受け入れ）')` と、`src/main/issueImport.acceptance.test.ts` の `describe('Issue インポート: DB 一括保存（受け入れ）')`・`describe('Issue インポート: 取得・ステージ計算・エラー処理（受け入れ）')` がタイトル正規化・リポジトリ検証・重複防止と完了済み再作成・ページネーション全件取得とモード絞り込み・初期ステージ計算・部分成功と致命的エラー・通知抑止キー生成を確かめている。画面のモーダル操作・フォーカス復帰・実行中制御・トーストとエラー表示の自動テスト、および macOS 通知が出ないことの確認テストは未作成
+- テスト: 未作成（一部）。`tests/acceptance/shared/issueImport.acceptance.test.ts` の `describe('Issue インポート: タイトル正規化（受け入れ）')`・`describe('Issue インポート: 対象リポジトリと IPC 入力の検証（受け入れ）')`・`describe('Issue インポート: 通知抑止キー生成とトースト文言（受け入れ）')` と、`tests/acceptance/main/issueImport.acceptance.test.ts` の `describe('Issue インポート: DB 一括保存（受け入れ）')`・`describe('Issue インポート: 取得・ステージ計算・エラー処理（受け入れ）')` がタイトル正規化・リポジトリ検証・重複防止と完了済み再作成・ページネーション全件取得とモード絞り込み・初期ステージ計算・部分成功と致命的エラー・通知抑止キー生成を確かめている。画面のモーダル操作・フォーカス復帰・実行中制御・トーストとエラー表示の自動テスト、および macOS 通知が出ないことの確認テストは未作成
 
 ## 決定
 

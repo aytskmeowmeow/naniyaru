@@ -4,7 +4,7 @@
 - 決定日: 2026-12-20
 - 出典: docs/cli D8（design.md の決定事項）
 - 置き換え元: なし
-- テスト: 既存。`src/cli/cli.acceptance.test.ts` の `describe('AC-2: プロジェクト削除（アーカイブ）と確認フラグ・未完了タスク抑止')`・`describe('AC-5: タスクのタイトル変更・ステージ変更・メモ更新・完了と完了済み保護')`
+- テスト: 既存。`tests/acceptance/cli/cli.acceptance.test.ts` の `describe('AC-2: プロジェクト削除（アーカイブ）と確認フラグ・未完了タスク抑止')`・`describe('AC-5: タスクのタイトル変更・ステージ変更・メモ更新・完了と完了済み保護')`
 
 ## 決定
 

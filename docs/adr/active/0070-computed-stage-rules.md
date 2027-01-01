@@ -4,7 +4,7 @@
 - 決定日: 2026-12-29
 - 出典: docs/local-tasks「ステージ」（Q3・R3・R5）、docs/release-wait-stage D1・D5・D7、docs/backlog-and-block D8（design.md の決定事項）、docs/backlog-and-block「計算ステージ」
 - 置き換え元: ADR-0066
-- テスト: 既存。`src/shared/backlogStage.acceptance.test.ts` の `it('AC-2: 計算ステージは PR・作業中ラベル・Issue の状態で決まる')`、`src/main/backlogStage.acceptance.test.ts` の `describe('GitHub のブロッカーを使わない（受け入れ）')`、`src/shared/releaseWaitStage.acceptance.test.ts` の `it('AC-2: PR が merged で Issue が closed または無いときだけ「リリース待ち」になる')`・`it('AC-4: 担当者がいても、計算ステージはラベルだけで決まる')`・`it('AC-5: 担当者のいるタスクも「着手 N」と通知の対象になる')`、`src/main/releaseWaitStage.acceptance.test.ts` の `it('AC-4: 担当者のいる Issue も、担当者のいない Issue と同じく「バックログ」で作られる')`、`src/shared/task.test.ts` の `describe('computeTaskStage')`（Issue のルール、紐づけ PR が open ならマージ待ち、closing PR との二重計上なし、Issue が closed の場合、紐づけ PR が merged の場合）、`src/shared/stage.test.ts` の `describe('decideStage')`・`describe('computeIssues: ステージ判定')`（Issue のルール）
+- テスト: 既存。`tests/acceptance/shared/backlogStage.acceptance.test.ts` の `it('AC-2: 計算ステージは PR・作業中ラベル・Issue の状態で決まる')`、`tests/acceptance/main/backlogStage.acceptance.test.ts` の `describe('GitHub のブロッカーを使わない（受け入れ）')`、`tests/acceptance/shared/releaseWaitStage.acceptance.test.ts` の `it('AC-2: PR が merged で Issue が closed または無いときだけ「リリース待ち」になる')`・`it('AC-4: 担当者がいても、計算ステージはラベルだけで決まる')`・`it('AC-5: 担当者のいるタスクも「着手 N」と通知の対象になる')`、`tests/acceptance/main/releaseWaitStage.acceptance.test.ts` の `it('AC-4: 担当者のいる Issue も、担当者のいない Issue と同じく「バックログ」で作られる')`、`src/shared/task.test.ts` の `describe('computeTaskStage')`（Issue のルール、紐づけ PR が open ならマージ待ち、closing PR との二重計上なし、Issue が closed の場合、紐づけ PR が merged の場合）、`src/shared/stage.test.ts` の `describe('decideStage')`・`describe('computeIssues: ステージ判定')`（Issue のルール）
 
 ## 決定
 

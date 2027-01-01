@@ -2,11 +2,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { parseCliArgs } from '../cli/args';
-import { isStage } from '../shared/task';
-import { STAGES } from '../shared/types';
+import { parseCliArgs } from '../../../src/cli/args';
+import { isStage } from '../../../src/shared/task';
+import { STAGES } from '../../../src/shared/types';
 
-const ROOT_DIR = path.resolve(__dirname, '../..');
+const ROOT_DIR = path.resolve(__dirname, '../../..');
 const SKILL_PATH = path.join(ROOT_DIR, 'resources/skills/naniyaru/SKILL.md');
 const BUILDER_CONFIG_PATH = path.join(ROOT_DIR, 'electron-builder.yml');
 const README_PATH = path.join(ROOT_DIR, 'README.md');

@@ -10,7 +10,7 @@ import {
   type Db,
   type ProjectStore,
   type TaskStore,
-} from './db';
+} from '../../../src/main/db';
 
 let dir: string;
 
