@@ -522,6 +522,7 @@ describe('isCardMergeable', () => {
       id: 1,
       memo: '',
       urls: [],
+      dependencies: [],
       issueRef: null,
       issue: null,
       prRef: null,
@@ -608,6 +609,24 @@ describe('buildBoard', () => {
     });
     expect(cards.find((c) => c.task.id === 7)?.task.urls).toEqual(urls);
     expect(cards.find((c) => c.task.id === 8)?.task.urls).toEqual([]);
+  });
+
+  it('依存関係を TaskView に渡し、待ちの相手があるカードだけをブロック中にする', () => {
+    const waiting = { id: 9, title: 'a', stage: 'inProgress', doneAt: null } as const;
+    const released = { id: 9, title: 'a', stage: 'releaseWait', doneAt: null } as const;
+    const cards = buildBoard({
+      issues: [],
+      tasks: [task(1), task(2), task(3)],
+      ...emptyMaps,
+      computed: new Map(),
+      dependencies: new Map([
+        [1, [waiting]],
+        [2, [released]],
+      ]),
+    });
+    expect(cards.map((c) => c.blocked)).toEqual([true, false, false]);
+    expect(cards[0]?.task.dependencies).toEqual([waiting]);
+    expect(cards[2]?.task.dependencies).toEqual([]);
   });
 
   // ADR-0007

@@ -98,3 +98,28 @@ describe('parseCliArgs', () => {
     expect(() => parseCliArgs(['task', 'show', 'abc'], {})).toThrow();
   });
 });
+
+// ADR-0078
+describe('task の依存関係のコマンド', () => {
+  it('待つ側と相手の id を読む', () => {
+    expect(parseCliArgs(['task', 'add-dependency', '2', '1'], {}).command).toEqual({
+      kind: 'task-add-dependency',
+      id: 2,
+      dependsOnId: 1,
+      project: undefined,
+    });
+    expect(
+      parseCliArgs(['task', 'remove-dependency', '2', '1', '--project', 'a'], {}).command,
+    ).toEqual({ kind: 'task-remove-dependency', id: 2, dependsOnId: 1, project: 'a' });
+  });
+
+  it('id が足りない、正の整数でないときはエラー', () => {
+    expect(() => parseCliArgs(['task', 'add-dependency', '1'], {})).toThrow();
+    expect(() => parseCliArgs(['task', 'remove-dependency', '1', '0'], {})).toThrow();
+  });
+
+  it('ヘルプに 2 つのコマンドが出る', () => {
+    expect(formatHelp('task')).toContain('add-dependency <id> <depends-on-id>');
+    expect(formatHelp('task')).toContain('remove-dependency <id> <depends-on-id>');
+  });
+});

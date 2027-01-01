@@ -24,6 +24,7 @@ import {
   sendReloadRequest,
   type ReloadRequest,
 } from '../main/reloadServer';
+import { isBlocked } from '../shared/dependency';
 import { parseGithubRef, parseRepoInput, REPO_NAME_RE } from '../shared/parse';
 import {
   dedupeRepos,
@@ -102,6 +103,8 @@ type TaskCommand = Extract<
       | 'task-unlink-issue'
       | 'task-link-pr'
       | 'task-unlink-pr'
+      | 'task-add-dependency'
+      | 'task-remove-dependency'
       | 'task-complete';
   }
 >;
@@ -210,6 +213,8 @@ function toTaskDetail(record: CliTaskRecord): TaskDetail {
     urls: record.urls,
     createdAt: record.createdAt,
     doneAt: record.doneAt,
+    blocked: isBlocked(record.dependencies, record.doneAt),
+    dependencies: record.dependencies,
   };
 }
 
@@ -807,6 +812,30 @@ async function executeTaskCommand(
       });
       return { task: mustGetTaskDetail(opened.cliTasks, task.id), notified };
     }
+    case 'task-add-dependency': {
+      const task = requireOpenTask(opened, cmd.id, cmd.project);
+      if (cmd.dependsOnId === task.id) {
+        throw new CliError('INVALID_ARGUMENT', '自分自身は登録できません');
+      }
+      if (opened.cliTasks.getById(cmd.dependsOnId) === null) {
+        throw new CliError('NOT_FOUND', `タスク #${cmd.dependsOnId} が見つかりません`);
+      }
+      const res = opened.tasks.addDependency(task.projectId, task.id, cmd.dependsOnId);
+      if (!res.ok) {
+        throw new CliError('CONFLICT', res.reason);
+      }
+      const notified = await notifyApp(ctx, { kind: 'reload', projectIds: [task.projectId] });
+      return { task: mustGetTaskDetail(opened.cliTasks, task.id), notified };
+    }
+    case 'task-remove-dependency': {
+      const task = requireOpenTask(opened, cmd.id, cmd.project);
+      const res = opened.tasks.removeDependency(task.projectId, task.id, cmd.dependsOnId);
+      if (!res.ok) {
+        throw new CliError('DB_ERROR', res.reason);
+      }
+      const notified = await notifyApp(ctx, { kind: 'reload', projectIds: [task.projectId] });
+      return { task: mustGetTaskDetail(opened.cliTasks, task.id), notified };
+    }
     case 'task-complete': {
       const task = requireOpenTask(opened, cmd.id, cmd.project);
       opened.tasks.complete(task.projectId, task.id);
@@ -926,6 +955,8 @@ async function executeWithDb(ctx: ExecContext, cmd: DbCommand): Promise<CliSucce
       case 'task-unlink-issue':
       case 'task-link-pr':
       case 'task-unlink-pr':
+      case 'task-add-dependency':
+      case 'task-remove-dependency':
       case 'task-complete':
         return await executeTaskCommand(ctx, opened, cmd);
       case 'task-url-list':

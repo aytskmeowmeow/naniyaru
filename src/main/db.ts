@@ -1,5 +1,6 @@
 import Database from 'better-sqlite3';
 import path from 'node:path';
+import { createsCycle } from '../shared/dependency';
 import { REPO_NAME_RE } from '../shared/parse';
 import {
   dedupeRepos,
@@ -10,7 +11,7 @@ import {
 } from '../shared/project';
 import { isStage, type TaskRecord } from '../shared/task';
 import { MAX_TASK_URLS, parseTaskUrlInput, TASK_URL_LIMIT_REASON } from '../shared/taskUrl';
-import type { IssueRef, LinkResult, Stage, TaskUrlRecord } from '../shared/types';
+import type { IssueRef, LinkResult, Stage, TaskDependency, TaskUrlRecord } from '../shared/types';
 
 /**
  * ローカル専用の DB（タスクとプロジェクト）。
@@ -258,6 +259,17 @@ export interface TaskStore {
   ): LinkResult;
   /** 関連リンクを消す。そのタスクのリンクでなくても { ok: true }（何も消さない） */
   removeUrl(projectId: number, taskId: number, urlId: number): LinkResult;
+  /**
+   * taskId のタスクが dependsOnId のタスクを待つ関係を登録する。taskId は未完了、相手は完了済みでもよい。
+   * 自分自身・別のプロジェクト・登録済み・循環は { ok: false }
+   */
+  addDependency(projectId: number, taskId: number, dependsOnId: number): LinkResult;
+  /** 依存関係を消す。登録が無くても { ok: true }（何も消さない） */
+  removeDependency(projectId: number, taskId: number, dependsOnId: number): LinkResult;
+  /** 未完了のタスクごとの相手（id 順）。相手が無いタスクは入れない */
+  listDependencies(projectId: number): Map<number, TaskDependency[]>;
+  /** 依存関係の相手の選択肢にする全タスク（完了済みを含む）を id 順に返す */
+  listDependencyCandidates(projectId: number): TaskDependency[];
   /** 完了にする（行は消さない） */
   complete(projectId: number, id: number): void;
   /** reconcile の結果を書く。stage と last_computed_stage だけを更新する */
@@ -342,6 +354,42 @@ function groupUrlsByTask(rows: readonly TaskUrlRow[]): Map<number, TaskUrlRecord
   return map;
 }
 
+/** 依存関係の相手のタスクの行 */
+interface DependencyTaskRow {
+  id: number;
+  title: string;
+  stage: string;
+  done_at: string | null;
+}
+
+interface DependencyRow extends DependencyTaskRow {
+  /** 待つ側のタスクの id */
+  task_id: number;
+}
+
+function toDependency(row: DependencyTaskRow): TaskDependency | null {
+  if (!isStage(row.stage)) return null;
+  return { id: row.id, title: row.title, stage: row.stage, doneAt: row.done_at };
+}
+
+function groupDependenciesByTask(rows: readonly DependencyRow[]): Map<number, TaskDependency[]> {
+  const map = new Map<number, TaskDependency[]>();
+  for (const row of rows) {
+    const dependency = toDependency(row);
+    if (!dependency) continue;
+    const list = map.get(row.task_id) ?? [];
+    list.push(dependency);
+    map.set(row.task_id, list);
+  }
+  return map;
+}
+
+// 待つ側（t）と相手（d）を結んで、相手の情報を返す。呼び出し側で WHERE と ORDER BY を足す
+const DEPENDENCY_SELECT = `SELECT dep.task_id, d.id, d.title, d.stage, d.done_at
+  FROM task_dependencies dep
+  JOIN tasks t ON t.id = dep.task_id
+  JOIN tasks d ON d.id = dep.depends_on_task_id`;
+
 export function openTaskStore(db: Db): TaskStore {
   const selectOpen = db.prepare<[number], TaskRow>(
     `${TASK_SELECT} WHERE t.project_id = ? AND t.done_at IS NULL ORDER BY t.id`,
@@ -406,6 +454,27 @@ export function openTaskStore(db: Db): TaskStore {
     'DELETE FROM task_urls WHERE id = ? AND task_id = ?',
   );
 
+  const selectOpenDependencies = db.prepare<[number], DependencyRow>(
+    `${DEPENDENCY_SELECT} WHERE dep.project_id = ? AND t.done_at IS NULL
+     ORDER BY dep.task_id, d.id`,
+  );
+  const selectDependencyCandidates = db.prepare<[number], DependencyTaskRow>(
+    'SELECT id, title, stage, done_at FROM tasks WHERE project_id = ? ORDER BY id',
+  );
+  const selectEdges = db.prepare<[number], { task_id: number; depends_on_task_id: number }>(
+    'SELECT task_id, depends_on_task_id FROM task_dependencies WHERE project_id = ?',
+  );
+  const countProjectTask = db.prepare<[number, number], { n: number }>(
+    'SELECT COUNT(*) AS n FROM tasks WHERE id = ? AND project_id = ?',
+  );
+  const insertDependency = db.prepare<[number, number, number, string]>(
+    `INSERT INTO task_dependencies (project_id, task_id, depends_on_task_id, created_at)
+     VALUES (?, ?, ?, ?)`,
+  );
+  const deleteDependency = db.prepare<[number, number, number]>(
+    'DELETE FROM task_dependencies WHERE project_id = ? AND task_id = ? AND depends_on_task_id = ?',
+  );
+
   function toUrlRecord(row: TaskUrlRow): TaskUrlRecord {
     return { id: row.id, url: row.url, label: row.label };
   }
@@ -450,6 +519,36 @@ export function openTaskStore(db: Db): TaskStore {
     (projectId: number, taskId: number, urlId: number): LinkResult => {
       if (!isOpenTask(projectId, taskId)) return { ok: false, reason: OPERATION_FAILED };
       deleteUrlRow.run(urlId, taskId);
+      return { ok: true };
+    },
+  );
+
+  // 確認（循環・重複など）と書き込みを 1 つのトランザクションで行う。呼び出しは immediate にする
+  const addDependencyTx = db.transaction(
+    (projectId: number, taskId: number, dependsOnId: number): LinkResult => {
+      if (!isOpenTask(projectId, taskId)) return { ok: false, reason: OPERATION_FAILED };
+      if (taskId === dependsOnId) return { ok: false, reason: '自分自身は登録できません' };
+      if ((countProjectTask.get(dependsOnId, projectId)?.n ?? 0) === 0) {
+        return { ok: false, reason: '相手のタスクがこのプロジェクトにありません' };
+      }
+      const edges = selectEdges
+        .all(projectId)
+        .map((r) => ({ taskId: r.task_id, dependsOnId: r.depends_on_task_id }));
+      if (edges.some((e) => e.taskId === taskId && e.dependsOnId === dependsOnId)) {
+        return { ok: false, reason: 'すでに登録されています' };
+      }
+      if (createsCycle(edges, taskId, dependsOnId)) {
+        return { ok: false, reason: '依存関係が循環するため登録できません' };
+      }
+      insertDependency.run(projectId, taskId, dependsOnId, new Date().toISOString());
+      return { ok: true };
+    },
+  );
+
+  const removeDependencyTx = db.transaction(
+    (projectId: number, taskId: number, dependsOnId: number): LinkResult => {
+      if (!isOpenTask(projectId, taskId)) return { ok: false, reason: OPERATION_FAILED };
+      deleteDependency.run(projectId, taskId, dependsOnId);
       return { ok: true };
     },
   );
@@ -554,6 +653,22 @@ export function openTaskStore(db: Db): TaskStore {
     removeUrl(projectId: number, taskId: number, urlId: number): LinkResult {
       return removeUrlTx(projectId, taskId, urlId);
     },
+    addDependency(projectId: number, taskId: number, dependsOnId: number): LinkResult {
+      // 書き込みのロックを先に取り、アプリと CLI が同時に操作しても循環ができないようにする
+      return addDependencyTx.immediate(projectId, taskId, dependsOnId);
+    },
+    removeDependency(projectId: number, taskId: number, dependsOnId: number): LinkResult {
+      return removeDependencyTx.immediate(projectId, taskId, dependsOnId);
+    },
+    listDependencies(projectId: number): Map<number, TaskDependency[]> {
+      return groupDependenciesByTask(selectOpenDependencies.all(projectId));
+    },
+    listDependencyCandidates(projectId: number): TaskDependency[] {
+      return selectDependencyCandidates
+        .all(projectId)
+        .map(toDependency)
+        .filter((d) => d !== null);
+    },
     complete(projectId: number, id: number): void {
       if (updateDone.run(new Date().toISOString(), id, projectId).changes === 0) {
         throw new Error('task not found');
@@ -579,6 +694,8 @@ export interface CliTaskRecord extends TaskRecord {
   projectName: string;
   createdAt: string;
   doneAt: string | null;
+  /** 待っている相手（id 順）。ブロックが外れた相手も含む */
+  dependencies: TaskDependency[];
 }
 
 export interface CliTaskListFilter {
@@ -627,7 +744,11 @@ const CLI_TASK_SELECT = `SELECT t.id, t.project_id, prj.name AS project_name,
   LEFT JOIN task_github_links i ON i.task_id = t.id AND i.kind = 'issue'
   LEFT JOIN task_github_links p ON p.task_id = t.id AND p.kind = 'pr'`;
 
-function toCliRecord(row: CliTaskRow, urls: TaskUrlRecord[]): CliTaskRecord | null {
+function toCliRecord(
+  row: CliTaskRow,
+  urls: TaskUrlRecord[],
+  dependencies: TaskDependency[],
+): CliTaskRecord | null {
   const base = toRecord(row, urls);
   if (!base) return null;
   return {
@@ -636,10 +757,18 @@ function toCliRecord(row: CliTaskRow, urls: TaskUrlRecord[]): CliTaskRecord | nu
     projectName: row.project_name,
     createdAt: row.created_at,
     doneAt: row.done_at,
+    dependencies,
   };
 }
 
 export function openCliTaskStore(db: Db): CliTaskStore {
+  // CLI は完了済みのタスクも出すので、待つ側の完了は問わず読む
+  const selectAllDependencies = db.prepare<[], DependencyRow>(
+    `${DEPENDENCY_SELECT} ORDER BY dep.task_id, d.id`,
+  );
+  const selectDependenciesByTask = db.prepare<[number], DependencyRow>(
+    `${DEPENDENCY_SELECT} WHERE dep.task_id = ? ORDER BY d.id`,
+  );
   const selectById = db.prepare<[number], CliTaskRow>(`${CLI_TASK_SELECT} WHERE t.id = ?`);
   const selectAll = db.prepare<[], CliTaskRow>(`${CLI_TASK_SELECT} ORDER BY t.id`);
   const selectAllUrls = db.prepare<[], TaskUrlRow>(
@@ -741,10 +870,12 @@ export function openCliTaskStore(db: Db): CliTaskStore {
       const row = selectById.get(id);
       if (!row) return null;
       const urls = selectUrlsByTask.all(id).map((u) => ({ id: u.id, url: u.url, label: u.label }));
-      return toCliRecord(row, urls);
+      const dependencies = groupDependenciesByTask(selectDependenciesByTask.all(id)).get(id) ?? [];
+      return toCliRecord(row, urls, dependencies);
     },
     list(filter: CliTaskListFilter): CliTaskRecord[] {
       const urlsByTask = groupUrlsByTask(selectAllUrls.all());
+      const dependenciesByTask = groupDependenciesByTask(selectAllDependencies.all());
       const issueRepoLower = filter.issue?.repo.toLowerCase() ?? null;
       const prRepoLower = filter.pr?.repo.toLowerCase() ?? null;
       const out: CliTaskRecord[] = [];
@@ -770,7 +901,11 @@ export function openCliTaskStore(db: Db): CliTaskStore {
             continue;
           }
         }
-        const rec = toCliRecord(row, urlsByTask.get(row.id) ?? []);
+        const rec = toCliRecord(
+          row,
+          urlsByTask.get(row.id) ?? [],
+          dependenciesByTask.get(row.id) ?? [],
+        );
         if (rec) out.push(rec);
       }
       return out;

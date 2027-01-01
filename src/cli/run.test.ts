@@ -408,3 +408,59 @@ describe('CLI unit tests', () => {
     db.close();
   });
 });
+
+// ADR-0078
+describe('task add-dependency / remove-dependency', () => {
+  async function setup(): Promise<void> {
+    const db = openDatabase(dir);
+    const projects = openProjectStore(db);
+    const created = projects.create('alpha', []);
+    if (!created.ok) throw new Error(created.reason);
+    const tasks = openTaskStore(db);
+    tasks.create(created.id, '先');
+    tasks.create(created.id, '後');
+    db.close();
+  }
+
+  it('登録すると blocked と dependencies が出て、解除すると消える', async () => {
+    await setup();
+    const added = await run(['task', 'add-dependency', '2', '1', '--no-notify']);
+    expect(parseJson(added.stdout)).toMatchObject({
+      data: {
+        task: {
+          id: 2,
+          blocked: true,
+          dependencies: [{ id: 1, title: '先', stage: 'backlog', doneAt: null }],
+        },
+        notified: false,
+      },
+    });
+
+    const list = await run(['task', 'list', '--format', 'text']);
+    expect(list.stdout).toContain('後\tblocked');
+    const shown = await run(['task', 'show', '2', '--format', 'text']);
+    expect(shown.stdout).toContain('blocked: yes\ndependencies: 1\n  #1\tbacklog\t先\n');
+
+    const removed = await run(['task', 'remove-dependency', '2', '1', '--no-notify']);
+    expect(parseJson(removed.stdout)).toMatchObject({
+      data: { task: { blocked: false, dependencies: [] } },
+    });
+  });
+
+  it('エラーの条件ごとにコードを返す', async () => {
+    await setup();
+    const code = async (...args: string[]): Promise<unknown> => {
+      const res = await run(['task', 'add-dependency', ...args, '--no-notify']);
+      const error = parseJson(res.stderr)['error'];
+      return isRecord(error) ? error['code'] : null;
+    };
+    expect(await code('1')).toBe('INVALID_ARGUMENT');
+    expect(await code('9', '1')).toBe('NOT_FOUND');
+    expect(await code('1', '1')).toBe('INVALID_ARGUMENT');
+    expect(await code('1', '9')).toBe('NOT_FOUND');
+    await run(['task', 'add-dependency', '2', '1', '--no-notify']);
+    expect(await code('1', '2')).toBe('CONFLICT');
+    await run(['task', 'complete', '1', '--no-notify']);
+    expect(await code('1', '2')).toBe('ALREADY_COMPLETED');
+  });
+});

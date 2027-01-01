@@ -29,6 +29,7 @@ function card(key: string, repo: string | null, stage: Stage): Card {
       id: 1,
       memo: '',
       urls: [],
+      dependencies: [],
       issueRef: null,
       issue: null,
       prRef: null,
@@ -39,6 +40,7 @@ function card(key: string, repo: string | null, stage: Stage): Card {
       completable: false,
     },
     stage,
+    blocked: false,
     labels: [],
     assignees: [],
     prs: [],
@@ -258,6 +260,11 @@ describe('sumReady', () => {
 
   it('プロジェクトが無ければ 0', () => {
     expect(sumReady([])).toBe(0);
+  });
+
+  it('ブロック中の着手前は数えない', () => {
+    const cards = [card('task:1', null, 'ready'), { stage: 'ready', blocked: true } as const];
+    expect(sumReady([{ cards }])).toBe(1);
   });
 });
 

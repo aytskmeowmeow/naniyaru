@@ -64,6 +64,13 @@ export function selectBoardComputed(
   return next;
 }
 
+/** 着手できるカード（「着手前」にあってブロック中でない）の key */
+export function readyKeys(
+  cards: readonly Pick<Card, 'key' | 'stage' | 'blocked'>[],
+): Set<IssueKey> {
+  return new Set(cards.filter((c) => c.stage === 'ready' && !c.blocked).map((c) => c.key));
+}
+
 /** 通知を抑止する（前回の「着手前」集合へ足す）操作 */
 export type ReadyNoticeOp =
   | { kind: 'create'; id: number }

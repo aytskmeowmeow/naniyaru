@@ -126,6 +126,7 @@ function taskCard(id: number, stage: Card['stage']): Card {
       id,
       memo: '',
       urls: [],
+      dependencies: [],
       issueRef: null,
       issue: null,
       prRef: null,
@@ -140,6 +141,7 @@ function taskCard(id: number, stage: Card['stage']): Card {
     title: `task ${id}`,
     url: null,
     stage,
+    blocked: false,
     labels: [],
     assignees: [],
     prs: [],
@@ -160,5 +162,10 @@ describe('newlyReady', () => {
       taskCard(4, 'backlog'),
     ];
     expect(newlyReady(new Set(['task:1']), cards).map((c) => c.key)).toEqual(['task:2']);
+  });
+
+  it('ブロック中の着手前は返さない', () => {
+    const cards = [{ ...taskCard(1, 'ready'), blocked: true }];
+    expect(newlyReady(new Set(), cards)).toEqual([]);
   });
 });

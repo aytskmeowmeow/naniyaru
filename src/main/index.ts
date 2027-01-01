@@ -49,6 +49,7 @@ import {
   buildBoardErrors,
   isTaskId,
   parseTitle,
+  readyKeys,
   readyKeysToSuppress,
   remainingLinkSuppressed,
   selectBoardComputed,
@@ -111,7 +112,7 @@ const UPDATE_INTERVAL_MS = 6 * 60 * 60 * 1000;
 interface ProjectRuntime {
   /** 最後に成功した取得結果。一度も成功していなければ null（紐づけは全部状態不明になる） */
   lastFetch: FetchResult | null;
-  /** 前回の「着手前」集合。初回は null（初回は通知しない） */
+  /** 前回の「着手前」にあってブロック中でないカードの key の集合。初回は null（初回は通知しない） */
   prevReadyKeys: Set<IssueKey> | null;
   snapshot: BoardSnapshot;
   refreshing: Promise<RefreshOutcome> | null;
@@ -294,6 +295,7 @@ function composeBoard(projectId: number): { cards: Card[]; errors: RepoError[] }
     linkedIssues: fatalRound ? new Map() : (result?.linkedIssues ?? new Map()),
     linkedPrs: fatalRound ? new Map() : (result?.linkedPrs ?? new Map()),
     computed,
+    dependencies: taskStore?.listDependencies(projectId),
   });
   const errors = buildBoardErrors({
     statusError: globalError,
@@ -304,11 +306,20 @@ function composeBoard(projectId: number): { cards: Card[]; errors: RepoError[] }
   return { cards, errors };
 }
 
-/** 操作のあとにボードを組み直して送る（reconcile・通知の判定はしない） */
-function publishProject(projectId: number, loading?: boolean): void {
+/**
+ * 操作のあとにボードを組み直して送る（reconcile・通知の判定はしない）。
+ * 通知の「前回の集合」は今の着手できるカードに置き換えて、自分の操作で着手できるようになったカードを通知しない。
+ * 集合がまだ無い（最初の取得の前）間は触らない
+ */
+function publishProject(
+  projectId: number,
+  loading?: boolean,
+  options: { keepReadyKeys?: boolean } = {},
+): void {
   const rt = runtimes.get(projectId);
   if (!rt) return;
   const { cards, errors } = composeBoard(projectId);
+  if (rt.prevReadyKeys !== null && !options.keepReadyKeys) rt.prevReadyKeys = readyKeys(cards);
   setProjectSnapshot(projectId, {
     cards,
     errors,
@@ -337,7 +348,10 @@ function refreshProject(projectId: number): Promise<RefreshOutcome> {
     .catch((e: unknown): RefreshOutcome => {
       // 想定外の例外でも「更新中…」を残さない
       console.error('refresh failed', e);
-      if (runtimes.get(projectId) === rt) publishProject(projectId, false);
+      // 自動の上書きだけ済んで通知していないことがあるので、「前回の集合」は置き換えない
+      if (runtimes.get(projectId) === rt) {
+        publishProject(projectId, false, { keepReadyKeys: true });
+      }
       return 'skipped';
     })
     .finally(() => {
@@ -367,7 +381,7 @@ function refreshAll(): Promise<void> {
       // 致命的エラーなら残りも同じエラーになるので取得しない
       if ((await refreshProject(p.id)) === 'fatal') {
         // 取得しなかったプロジェクトの読み込み中も戻す
-        for (const id of runtimes.keys()) publishProject(id, false);
+        for (const id of runtimes.keys()) publishProject(id, false, { keepReadyKeys: true });
         break;
       }
     }
@@ -388,23 +402,28 @@ async function doRefreshProject(projectId: number, rt: ProjectRuntime): Promise<
   if (result.fatal) {
     // 致命的エラーの回は reconcile・通知の判定・結果の保存をしない。全プロジェクトを組み直す
     setGlobalError({ repo: null, message: result.fatal.message });
-    for (const id of runtimes.keys()) publishProject(id, id === projectId ? false : undefined);
+    for (const id of runtimes.keys()) {
+      publishProject(id, id === projectId ? false : undefined, { keepReadyKeys: true });
+    }
     return 'fatal';
   }
   // リポジトリ 0 件のプロジェクトは gh を呼ばないので、致命的エラーを消す根拠にしない
   if (repos.length > 0 && globalError !== null) {
     setGlobalError(null);
-    for (const id of runtimes.keys()) if (id !== projectId) publishProject(id);
+    for (const id of runtimes.keys()) {
+      if (id !== projectId) publishProject(id, undefined, { keepReadyKeys: true });
+    }
   }
   rt.lastFetch = result;
   // await の後は同期処理だけで、DB から読み直して reconcile する（取得中の手動変更を上書きしない）
   reconcileTasks(projectId, filterFetch(result, projectStore?.get(projectId)?.repos ?? repos));
   const { cards, errors } = composeBoard(projectId);
-  // Issue を紐づけたタスクは、計算ステージが決まるまで通知しない（ADR-0045）。prevReadyKeys は全カードから作る
+  // Issue を紐づけたタスクは、計算ステージが決まるまで通知しない（ADR-0045）。
+  // 次の prevReadyKeys は全カードのうち「着手前」にあってブロック中でないものから作る
   const notified =
     rt.prevReadyKeys === null ? null : new Set([...rt.prevReadyKeys, ...rt.linkSuppressKeys]);
   notifyNewlyReady(projectId, newlyReady(notified, cards));
-  rt.prevReadyKeys = new Set(cards.filter((c) => c.stage === 'ready').map((c) => c.key));
+  rt.prevReadyKeys = readyKeys(cards);
   rt.linkSuppressKeys = remainingLinkSuppressed(rt.linkSuppressKeys, cards);
   setProjectSnapshot(projectId, {
     cards,
@@ -415,7 +434,10 @@ async function doRefreshProject(projectId: number, rt: ProjectRuntime): Promise<
   return 'ok';
 }
 
-/** 自分の操作で「着手前」に入ったカードを、通知しないように前回の集合へ足す */
+/**
+ * 自分の操作で「着手前」に入ったカードを、通知しないように前回の集合へ足す。
+ * 直後の publishProject が集合を置き換えるので結果には影響しないが、CLI との要求の形を変えないために残している
+ */
 function suppressReadyNotice(projectId: number, op: ReadyNoticeOp): void {
   const prev = runtimes.get(projectId)?.prevReadyKeys;
   for (const key of readyKeysToSuppress(op)) prev?.add(key);
@@ -797,6 +819,19 @@ function registerTaskIpc(): void {
     const projectId = windows.requireBoardSender(event);
     if (!isTaskId(id) || !isTaskId(urlId)) throw new Error('invalid id');
     return publishIfOk(projectId, requireTaskStore().removeUrl(projectId, id, urlId));
+  });
+  ipcMain.handle(IPC.tasksAddDependency, (event, id: unknown, dependsOnId: unknown) => {
+    const projectId = windows.requireBoardSender(event);
+    if (!isTaskId(id) || !isTaskId(dependsOnId)) throw new Error('invalid id');
+    return publishIfOk(projectId, requireTaskStore().addDependency(projectId, id, dependsOnId));
+  });
+  ipcMain.handle(IPC.tasksRemoveDependency, (event, id: unknown, dependsOnId: unknown) => {
+    const projectId = windows.requireBoardSender(event);
+    if (!isTaskId(id) || !isTaskId(dependsOnId)) throw new Error('invalid id');
+    return publishIfOk(projectId, requireTaskStore().removeDependency(projectId, id, dependsOnId));
+  });
+  ipcMain.handle(IPC.tasksListDependencyCandidates, (event) => {
+    return requireTaskStore().listDependencyCandidates(windows.requireBoardSender(event));
   });
   ipcMain.handle(IPC.tasksComplete, (event, id: unknown) => {
     const projectId = windows.requireBoardSender(event);

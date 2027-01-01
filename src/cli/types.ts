@@ -1,5 +1,5 @@
 import type { TaskUrlRecord } from '../shared/task';
-import type { IssueRef, Stage } from '../shared/types';
+import type { IssueRef, Stage, TaskDependency } from '../shared/types';
 
 export interface CliRunOptions {
   argv: string[];
@@ -80,6 +80,8 @@ export interface TaskDetail {
   urls: TaskUrlRecord[];
   createdAt: string;
   doneAt: string | null;
+  blocked: boolean;
+  dependencies: TaskDependency[];
 }
 
 export interface StatusData {

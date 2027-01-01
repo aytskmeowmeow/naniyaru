@@ -6,6 +6,7 @@ import {
   isTaskId,
   MAX_TITLE_LENGTH,
   parseTitle,
+  readyKeys,
   readyKeysToSuppress,
   remainingLinkSuppressed,
   selectBoardComputed,
@@ -148,6 +149,7 @@ describe('remainingLinkSuppressed', () => {
       id,
       memo: '',
       urls: [],
+      dependencies: [],
       issueRef: null,
       issue: null,
       prRef: null,
@@ -191,6 +193,7 @@ describe('Issue の紐づけで着手前に入ったときの通知の抑止', (
       id,
       memo: '',
       urls: [],
+      dependencies: [],
       issueRef: null,
       issue: null,
       prRef: null,
@@ -205,6 +208,7 @@ describe('Issue の紐づけで着手前に入ったときの通知の抑止', (
     title: `task ${id}`,
     url: null,
     stage: 'ready',
+    blocked: false,
     labels: [],
     assignees: [],
     prs: [],
@@ -216,5 +220,17 @@ describe('Issue の紐づけで着手前に入ったときの通知の抑止', (
     const pending = new Set<string>(['task:1']);
     const cards = [readyCard(1), readyCard(2), readyCard(3)];
     expect(newlyReady(new Set([...prev, ...pending]), cards).map((c) => c.key)).toEqual(['task:3']);
+  });
+});
+
+// ADR-0045
+describe('readyKeys', () => {
+  it('着手前にあってブロック中でないカードの key だけを返す', () => {
+    const keys = readyKeys([
+      { key: 'task:1', stage: 'ready', blocked: false },
+      { key: 'task:2', stage: 'ready', blocked: true },
+      { key: 'task:3', stage: 'backlog', blocked: false },
+    ]);
+    expect([...keys]).toEqual(['task:1']);
   });
 });

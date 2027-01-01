@@ -88,10 +88,10 @@ export function computeIssues(input: BoardInput): ComputedIssue[] {
 }
 
 /**
- * 前回の「着手前」集合と比べて、新しく「着手前」に入ったカードを返す。
+ * 前回の「着手前」集合と比べて、新しく着手できるようになった（「着手前」にあってブロック中でない）カードを返す。
  * 前回が null（初回取得）のときは通知しない。
  */
 export function newlyReady(prevReadyKeys: ReadonlySet<IssueKey> | null, cards: Card[]): Card[] {
   if (prevReadyKeys === null) return [];
-  return cards.filter((c) => c.stage === 'ready' && !prevReadyKeys.has(c.key));
+  return cards.filter((c) => c.stage === 'ready' && !c.blocked && !prevReadyKeys.has(c.key));
 }
