@@ -88,7 +88,7 @@ describe('parseCliArgs', () => {
 
   it('task のヘルプに指定できるステージの一覧が出る', () => {
     expect(formatHelp('task')).toContain(
-      'Stages: waiting | ready | inProgress | mergeWait | releaseWait\n',
+      'Stages: backlog | ready | inProgress | mergeWait | releaseWait\n',
     );
   });
 

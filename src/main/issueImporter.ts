@@ -7,11 +7,9 @@ import {
 } from '../shared/issueImport';
 import { issueKey } from '../shared/parse';
 import { computeIssues } from '../shared/stage';
-import { computeTaskStage } from '../shared/task';
+import { computeTaskStage, importInitialStage } from '../shared/task';
 import type {
   ComputedIssue,
-  DepRef,
-  DepSource,
   IssueData,
   IssueKey,
   LinkedIssueView,
@@ -74,7 +72,7 @@ function isFatalGhError(error: GhError): boolean {
   return error.kind === 'not-installed' || error.kind === 'not-authenticated';
 }
 
-function buildOpenIssuesQuery(withDeps: boolean, hasAssignee: boolean): string {
+function buildOpenIssuesQuery(hasAssignee: boolean): string {
   const varDecls = ['$owner: String!', '$name: String!', '$cursor: String'];
   if (hasAssignee) varDecls.push('$assignee: String!');
   const issueArgs = [
@@ -84,11 +82,6 @@ function buildOpenIssuesQuery(withDeps: boolean, hasAssignee: boolean): string {
     'orderBy: {field: CREATED_AT, direction: DESC}',
   ];
   if (hasAssignee) issueArgs.push('filterBy: {assignee: $assignee}');
-  const depFields = withDeps
-    ? `
-        blockedBy(first: 50) { nodes { number title state repository { nameWithOwner } } }
-        blocking(first: 50) { nodes { number title state repository { nameWithOwner } } }`
-    : '';
   return `query(${varDecls.join(', ')}) {
   repository(owner: $owner, name: $name) {
     issues(${issueArgs.join(', ')}) {
@@ -100,24 +93,21 @@ function buildOpenIssuesQuery(withDeps: boolean, hasAssignee: boolean): string {
         url
         state
         labels(first: 100) { nodes { name } }
-        assignees(first: 100) { nodes { login } }${depFields}
+        assignees(first: 100) { nodes { login } }
       }
     }
   }
 }`;
 }
 
-type PaginatedIssuesResult =
-  { ok: true; issues: IssueData[] } | { ok: false; error: GhError; canFallbackToBody: boolean };
+type PaginatedIssuesResult = { ok: true; issues: IssueData[] } | { ok: false; error: GhError };
 
 async function fetchOpenIssuesPaginated(
   execGh: GhRunner,
   repo: string,
   assignee: string | null,
-  withDeps: boolean,
 ): Promise<PaginatedIssuesResult> {
-  const depSource: DepSource = withDeps ? 'github' : 'body';
-  const query = buildOpenIssuesQuery(withDeps, assignee !== null);
+  const query = buildOpenIssuesQuery(assignee !== null);
   const seenCursors = new Set<string>();
   const all: IssueData[] = [];
   let cursor: string | null = null;
@@ -137,22 +127,19 @@ async function fetchOpenIssuesPaginated(
     if (assignee !== null) args.push('-f', `assignee=${assignee}`);
 
     const res = await execGh(args, { ghRepo: repo });
-    if (!res.ok) {
-      return { ok: false, error: res.error, canFallbackToBody: res.error.kind === 'other' };
-    }
+    if (!res.ok) return { ok: false, error: res.error };
 
     const json = parseJson(res.stdout);
     const gqlError = extractGraphqlError(json);
     if (gqlError !== null) {
-      return { ok: false, error: { kind: 'other', message: gqlError }, canFallbackToBody: true };
+      return { ok: false, error: { kind: 'other', message: gqlError } };
     }
 
-    const page = parseOpenIssuesPage(json, repo, depSource);
+    const page = parseOpenIssuesPage(json, repo);
     if (!page) {
       return {
         ok: false,
         error: { kind: 'other', message: 'Issue 一覧の形式を解釈できませんでした。' },
-        canFallbackToBody: true,
       };
     }
     all.push(...page.issues);
@@ -161,22 +148,11 @@ async function fetchOpenIssuesPaginated(
       return {
         ok: false,
         error: { kind: 'other', message: 'Issue 一覧のページネーションカーソルが不正です。' },
-        canFallbackToBody: false,
       };
     }
     seenCursors.add(page.endCursor);
     cursor = page.endCursor;
   }
-}
-
-async function fetchOpenIssuesWithFallback(
-  execGh: GhRunner,
-  repo: string,
-  assignee: string | null,
-): Promise<PaginatedIssuesResult> {
-  const first = await fetchOpenIssuesPaginated(execGh, repo, assignee, true);
-  if (first.ok || isFatalGhError(first.error) || !first.canFallbackToBody) return first;
-  return fetchOpenIssuesPaginated(execGh, repo, assignee, false);
 }
 
 /** `gh` CLI を用いた既定の Issue / PR 取得ソースを作成する */
@@ -202,7 +178,7 @@ export function createGhImportSource(execGh: GhRunner = runGh): IssueImportSourc
 
     async fetchRepo(repo: string, assignee: string | null): Promise<RepoImportFetch> {
       const [issueRes, prRes] = await Promise.all([
-        fetchOpenIssuesWithFallback(execGh, repo, assignee),
+        fetchOpenIssuesPaginated(execGh, repo, assignee),
         execGh(
           [
             'pr',
@@ -258,10 +234,6 @@ function canonicalizeRepoName(repo: string, canonicalByLower: ReadonlyMap<string
   return canonicalByLower.get(repo.toLowerCase()) ?? repo;
 }
 
-function normalizeDepRef(ref: DepRef, canonicalByLower: ReadonlyMap<string, string>): DepRef {
-  return { ...ref, repo: canonicalizeRepoName(ref.repo, canonicalByLower) };
-}
-
 function normalizePrForProject(pr: PrData, canonicalByLower: ReadonlyMap<string, string>): PrData {
   return {
     ...pr,
@@ -271,39 +243,6 @@ function normalizePrForProject(pr: PrData, canonicalByLower: ReadonlyMap<string,
       repo: canonicalizeRepoName(ref.repo, canonicalByLower),
     })),
   };
-}
-
-/**
- * 本文パース由来の未解決ブロッカー（state === null）を補完する。
- * - mode === 'all': 取得成功したリポジトリの open 一覧に無ければ CLOSED とみなす
- * - mode === 'assigned': 未取得の open Issue を誤って CLOSED にしないよう、OPEN が確定しているもののみ補完する
- */
-function resolveBodyBlockers(
-  issues: readonly IssueData[],
-  fetchedRepoLowers: ReadonlySet<string>,
-  mode: ImportMode,
-): IssueData[] {
-  const openByKey = new Map<IssueKey, IssueData>();
-  for (const issue of issues) {
-    openByKey.set(issueKey(issue.repo.toLowerCase(), issue.number), issue);
-  }
-
-  return issues.map((issue) => {
-    if (issue.depSource !== 'body') return issue;
-    const blockedBy: DepRef[] = issue.blockedBy.map((ref): DepRef => {
-      if (ref.state !== null) return ref;
-      const lower = ref.repo.toLowerCase();
-      const known = openByKey.get(issueKey(lower, ref.number));
-      if (known) {
-        return { ...ref, state: 'OPEN', title: known.title };
-      }
-      if (mode === 'all' && fetchedRepoLowers.has(lower)) {
-        return { ...ref, state: 'CLOSED' };
-      }
-      return ref;
-    });
-    return { ...issue, blockedBy };
-  });
 }
 
 function isAssignedTo(issue: IssueData, viewerLoginLower: string): boolean {
@@ -355,12 +294,7 @@ export async function importProjectIssues(
 
     const openIssues: IssueData[] = repoResult.issues
       .filter((issue) => issue.state === 'OPEN')
-      .map((issue) => ({
-        ...issue,
-        repo: canonicalRepo,
-        blockedBy: issue.blockedBy.map((ref) => normalizeDepRef(ref, canonicalByLower)),
-        blocking: issue.blocking.map((ref) => normalizeDepRef(ref, canonicalByLower)),
-      }));
+      .map((issue) => ({ ...issue, repo: canonicalRepo }));
 
     fetchedRepoLowers.add(canonicalRepo.toLowerCase());
     allOpenIssues.push(...openIssues);
@@ -372,9 +306,8 @@ export async function importProjectIssues(
     repoEntries.push({ repo: canonicalRepo, issues: openIssues, prsOk: repoResult.prsOk });
   }
 
-  const resolvedIssues = resolveBodyBlockers(allOpenIssues, fetchedRepoLowers, params.mode);
   const computedIssues = computeIssues({
-    issues: resolvedIssues,
+    issues: allOpenIssues,
     prs: allNormalizedPrs,
     inProgressLabel: params.inProgressLabel,
   });
@@ -396,7 +329,7 @@ export async function importProjectIssues(
         items.push({
           title: normalizeImportedTitle(issue.title, entry.repo, issue.number),
           issue: { repo: entry.repo, number: issue.number },
-          stage: 'ready',
+          stage: 'backlog',
           lastComputedStage: null,
         });
       }
@@ -421,12 +354,11 @@ export async function importProjectIssues(
         prListFailed: false,
         inProgressLabel: params.inProgressLabel,
       });
-      const stage: Stage = computed === null || computed === 'unknown' ? 'ready' : computed;
       const lastComputedStage: Stage | null = computed === 'unknown' ? null : computed;
       items.push({
         title: normalizeImportedTitle(issue.title, entry.repo, issue.number),
         issue: { repo: entry.repo, number: issue.number },
-        stage,
+        stage: importInitialStage(computed),
         lastComputedStage,
       });
     }

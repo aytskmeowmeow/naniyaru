@@ -1,34 +1,17 @@
 import { useRef, type JSX } from 'react';
-import type { BlockerPlace, BlockerView, Card, IssueKey, TaskUrlRecord } from '../../shared/types';
-import { STAGE_LABEL } from '../../shared/types';
+import type { Card, IssueKey, TaskUrlRecord } from '../../shared/types';
 import { isCardMergeable } from '../../shared/task';
 import { linkDisplayText } from '../../shared/taskUrl';
 import { dragMime, WINDOW_DRAG_ID } from './dragStage';
 import { MemoView } from './Memo';
-import { PrRow, refLabel } from './PrRow';
+import { PrRow } from './PrRow';
 import { TaskSection } from './TaskSection';
-
-function placeLabel(place: BlockerPlace): string {
-  switch (place) {
-    case 'closed':
-      return '完了';
-    case 'external':
-      return 'open';
-    case 'offBoard':
-      return 'ボード外';
-    case 'unknown':
-      return '状態不明';
-    default:
-      return STAGE_LABEL[place];
-  }
-}
 
 interface CardViewProps {
   card: Card;
   memo: string;
   highlighted: boolean;
   dragging: boolean;
-  onJump: (target: BlockerView) => void;
   onEdit: () => void;
   onDragStart: (card: Card) => void;
   onDragEnd: () => void;
@@ -59,8 +42,7 @@ function TaskUrlList({ urls }: { urls: TaskUrlRecord[] }): JSX.Element | null {
 }
 
 export function CardView(props: CardViewProps): JSX.Element {
-  const { card, memo, highlighted, dragging, onJump, onEdit, onDragStart, onDragEnd, registerRef } =
-    props;
+  const { card, memo, highlighted, dragging, onEdit, onDragStart, onDragEnd, registerRef } = props;
   // 掴み始めがリンク・ボタンか。dragstart の target はカード自身になるので pointerdown で覚える（D9）
   const grabbedInteractive = useRef(false);
   const cardRepo = card.repo ?? '';
@@ -120,53 +102,7 @@ export function CardView(props: CardViewProps): JSX.Element {
         </span>
       </header>
       <TaskSection card={card} task={card.task} />
-      {card.inCycle && (
-        <div className="warn">⚠ 循環依存があります。blocked by の関係を見直してください。</div>
-      )}
-      {card.openBlockers.some((b) => b.place === 'offBoard') && (
-        <div className="warn">⚠ ボード外のブロッカーがあります。</div>
-      )}
-      {card.depSource === 'body' && (
-        <div className="note">依存関係は本文の「Blocked by」行から取得</div>
-      )}
-
       {card.assignees.length > 0 && <div className="meta">担当: {card.assignees.join(', ')}</div>}
-
-      {card.openBlockers.length > 0 && (
-        <section className="deps">
-          <div className="deps-title">ブロッカー</div>
-          <ul>
-            {card.openBlockers.map((b) => (
-              <li key={b.key}>
-                <button type="button" className="dep-link" onClick={() => onJump(b)}>
-                  {refLabel(b, cardRepo)}
-                </button>{' '}
-                <span className="dep-title">{b.title ?? ''}</span>{' '}
-                <span className="badge">{placeLabel(b.place)}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      {card.blocking.length > 0 && (
-        <section className="deps">
-          <div className="deps-title">このIssueが待たせているタスク</div>
-          <div className="dep-inline">
-            {card.blocking.map((b) => (
-              <button
-                key={b.key}
-                type="button"
-                className="dep-link"
-                title={b.title ?? ''}
-                onClick={() => onJump(b)}
-              >
-                {refLabel(b, cardRepo)}
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
 
       {card.prs.length > 0 && (
         <section className="prs">

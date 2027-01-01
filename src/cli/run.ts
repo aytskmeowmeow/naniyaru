@@ -638,7 +638,7 @@ async function executeTaskCommand(
           'タイトルは前後の空白を除いて 1〜200 文字で指定してください',
         );
       }
-      const stage: Stage = cmd.stage !== undefined ? requireStage(cmd.stage) : 'ready';
+      const stage: Stage = cmd.stage !== undefined ? requireStage(cmd.stage) : 'backlog';
       const memo = cmd.memoStdin ? ctx.stdin : (cmd.memo ?? '');
       if (memo.length > MAX_MEMO_LENGTH) {
         throw new CliError(

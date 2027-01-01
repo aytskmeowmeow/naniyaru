@@ -22,8 +22,6 @@ import {
   filterByRepos,
   findRepoOwner,
   parseOpenProjectIds,
-  buildProjectErrors,
-  markOffBoardBlockers,
   parseProjectName,
   parseStoredProjectId,
   pickStartupWindows,
@@ -48,6 +46,7 @@ import {
   type TaskRecord,
 } from '../shared/task';
 import {
+  buildBoardErrors,
   isTaskId,
   parseTitle,
   readyKeysToSuppress,
@@ -112,13 +111,13 @@ const UPDATE_INTERVAL_MS = 6 * 60 * 60 * 1000;
 interface ProjectRuntime {
   /** 最後に成功した取得結果。一度も成功していなければ null（紐づけは全部状態不明になる） */
   lastFetch: FetchResult | null;
-  /** 前回の「着手可能」集合。初回は null（初回は通知しない） */
+  /** 前回の「着手前」集合。初回は null（初回は通知しない） */
   prevReadyKeys: Set<IssueKey> | null;
   snapshot: BoardSnapshot;
   refreshing: Promise<RefreshOutcome> | null;
   /** 取得中に紐付けが変わったとき、今の取得が終わった後にもう 1 回取得する */
   refreshQueued: boolean;
-  /** Issue を紐づけたタスクのうち、計算ステージが決まるまで「着手可能」を通知しないもの（ADR-0045） */
+  /** Issue を紐づけたタスクのうち、計算ステージが決まるまで「着手前」に入っても通知しないもの（ADR-0045） */
   linkSuppressKeys: Set<IssueKey>;
 }
 
@@ -228,7 +227,6 @@ function updateTrayTitle(): void {
   const hasError = shouldShowProjectsTrayAlert(
     [...runtimes.values()].map((rt) => ({
       fetchFailed: globalError !== null || (rt.lastFetch?.fetchFailed ?? false),
-      cards: rt.snapshot.cards,
     })),
     (globalError ? 1 : 0) + persistentErrors.length,
   );
@@ -290,25 +288,19 @@ function composeBoard(projectId: number): { cards: Card[]; errors: RepoError[] }
   const { issues, computed: fetchedComputed } = computeStages(records, result);
   const fatalRound = globalError !== null;
   const computed = selectBoardComputed(fatalRound, records, fetchedComputed);
-  const cards = markOffBoardBlockers(
-    buildBoard({
-      issues,
-      tasks: records,
-      linkedIssues: fatalRound ? new Map() : (result?.linkedIssues ?? new Map()),
-      linkedPrs: fatalRound ? new Map() : (result?.linkedPrs ?? new Map()),
-      computed,
-    }),
-    project.repos,
-  );
-  const errors = buildProjectErrors(
-    {
-      statusError: globalError,
-      fetchErrors: result?.errors ?? [],
-      conflictCount: records.filter((t) => isConflict(t.stage, stageOf(computed, t.id))).length,
-      lookupOverflow: result?.lookupOverflow ?? 0,
-    },
-    cards,
-  );
+  const cards = buildBoard({
+    issues,
+    tasks: records,
+    linkedIssues: fatalRound ? new Map() : (result?.linkedIssues ?? new Map()),
+    linkedPrs: fatalRound ? new Map() : (result?.linkedPrs ?? new Map()),
+    computed,
+  });
+  const errors = buildBoardErrors({
+    statusError: globalError,
+    fetchErrors: result?.errors ?? [],
+    conflictCount: records.filter((t) => isConflict(t.stage, stageOf(computed, t.id))).length,
+    lookupOverflow: result?.lookupOverflow ?? 0,
+  });
   return { cards, errors };
 }
 
@@ -423,7 +415,7 @@ async function doRefreshProject(projectId: number, rt: ProjectRuntime): Promise<
   return 'ok';
 }
 
-/** 自分の操作で「着手可能」になったカードを、通知しないように前回の集合へ足す */
+/** 自分の操作で「着手前」に入ったカードを、通知しないように前回の集合へ足す */
 function suppressReadyNotice(projectId: number, op: ReadyNoticeOp): void {
   const prev = runtimes.get(projectId)?.prevReadyKeys;
   for (const key of readyKeysToSuppress(op)) prev?.add(key);
@@ -716,7 +708,7 @@ function linkTask(projectId: number, kind: 'issue' | 'pr', id: unknown, text: un
   const result =
     kind === 'issue' ? store.linkIssue(projectId, id, ref) : store.linkPr(projectId, id, ref);
   if (result.ok) {
-    // Issue を付ける・付け替えるときは、自分の操作で着手可能になっても通知しない（ADR-0045）
+    // Issue を付ける・付け替えるときは、自分の操作で「着手前」に入っても通知しない（ADR-0045）
     if (kind === 'issue' && ref !== null)
       runtimes.get(projectId)?.linkSuppressKeys.add(taskKey(id));
     publishProject(projectId);
@@ -752,7 +744,7 @@ function registerTaskIpc(): void {
   ipcMain.handle(IPC.tasksCreate, (event, title: unknown) => {
     const projectId = windows.requireBoardSender(event);
     const id = requireTaskStore().create(projectId, requireTitle(title));
-    // 新しいタスクは「着手可能」で作られるが、通知はしない
+    // 自分で作ったタスクは通知の対象にしない
     suppressReadyNotice(projectId, { kind: 'create', id });
     publishProject(projectId);
   });

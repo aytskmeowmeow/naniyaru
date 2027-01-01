@@ -66,9 +66,6 @@ function makeIssue(repo: string, number: number, overrides: Partial<IssueData> =
     state: 'OPEN',
     labels: [],
     assignees: [],
-    blockedBy: [],
-    blocking: [],
-    depSource: 'github',
     ...overrides,
   };
 }
@@ -103,8 +100,6 @@ function makeGraphqlIssueNode(repo: string, number: number, state: 'OPEN' | 'CLO
     state,
     labels: { nodes: [] },
     assignees: { nodes: [] },
-    blockedBy: { nodes: [] },
-    blocking: { nodes: [] },
   };
 }
 
@@ -175,8 +170,8 @@ describe('Issue インポート: DB 一括保存（受け入れ）', () => {
       {
         title: 'new issue 4',
         issue: { repo: 'Acme/App', number: 4 },
-        stage: 'waiting',
-        lastComputedStage: 'waiting',
+        stage: 'backlog',
+        lastComputedStage: 'ready',
       },
       {
         title: 'batch dup 4',
@@ -197,8 +192,8 @@ describe('Issue インポート: DB 一括保存（受け入れ）', () => {
     expect(created4).toEqual({
       id: first.createdIds[1],
       title: 'new issue 4',
-      stage: 'waiting',
-      lastComputedStage: 'waiting',
+      stage: 'backlog',
+      lastComputedStage: 'ready',
       memo: '',
       issue: { repo: 'Acme/App', number: 4 },
       pr: null,
@@ -427,23 +422,15 @@ describe('Issue インポート: 取得・ステージ計算・エラー処理�
     db.close();
   });
 
-  it('AC-7: 各ステージと本文 Blocked by 代用、および PR 一覧取得失敗時のフォールバックを計算して保存する', async () => {
+  it('AC-7: 各ステージと、PR 一覧取得失敗時のフォールバックを計算して保存する', async () => {
     const { db, tasks, projectId } = openFixture(['acme/app', 'acme/api']);
 
     const appIssues: IssueData[] = [
-      makeIssue('acme/app', 1, {
-        depSource: 'github',
-        blockedBy: [{ repo: 'acme/app', number: 2, title: 'open blocker', state: 'OPEN' }],
-      }),
       makeIssue('acme/app', 2),
       makeIssue('acme/app', 3, { assignees: ['bob'] }),
       makeIssue('acme/app', 4, { labels: ['doing'] }),
       makeIssue('acme/app', 5),
-      makeIssue('acme/app', 6, {
-        depSource: 'body',
-        body: 'Blocked by #2',
-        blockedBy: [{ repo: 'acme/app', number: 2, title: null, state: null }],
-      }),
+      makeIssue('acme/app', 6, { body: 'Blocked by #2' }),
     ];
     const appPrs: PrData[] = [
       {
@@ -491,19 +478,17 @@ describe('Issue インポート: 取得・ステージ計算・エラー処理�
       tasks.list(projectId).map((t) => [`${t.issue?.repo}#${t.issue?.number}`, t]),
     );
 
-    expect(byKey.get('acme/app#1')?.stage).toBe('waiting');
-    expect(byKey.get('acme/app#1')?.lastComputedStage).toBe('waiting');
-    expect(byKey.get('acme/app#2')?.stage).toBe('ready');
+    expect(byKey.get('acme/app#2')?.stage).toBe('backlog');
     expect(byKey.get('acme/app#2')?.lastComputedStage).toBe('ready');
-    expect(byKey.get('acme/app#3')?.stage).toBe('ready');
+    expect(byKey.get('acme/app#3')?.stage).toBe('backlog');
     expect(byKey.get('acme/app#3')?.lastComputedStage).toBe('ready');
     expect(byKey.get('acme/app#4')?.stage).toBe('inProgress');
     expect(byKey.get('acme/app#4')?.lastComputedStage).toBe('inProgress');
     expect(byKey.get('acme/app#5')?.stage).toBe('mergeWait');
     expect(byKey.get('acme/app#5')?.lastComputedStage).toBe('mergeWait');
-    expect(byKey.get('acme/app#6')?.stage).toBe('waiting');
-    expect(byKey.get('acme/app#6')?.lastComputedStage).toBe('waiting');
-    expect(byKey.get('acme/api#10')?.stage).toBe('ready');
+    expect(byKey.get('acme/app#6')?.stage).toBe('backlog');
+    expect(byKey.get('acme/app#6')?.lastComputedStage).toBe('ready');
+    expect(byKey.get('acme/api#10')?.stage).toBe('backlog');
     expect(byKey.get('acme/api#10')?.lastComputedStage).toBeNull();
 
     db.close();

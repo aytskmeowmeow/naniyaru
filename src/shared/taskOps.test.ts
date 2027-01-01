@@ -126,7 +126,7 @@ describe('readyKeysToSuppress', () => {
   it('作成: タスクの key', () => {
     expect(readyKeysToSuppress({ kind: 'create', id: 4 })).toEqual(['task:4']);
   });
-  it('手動で着手可能へ: タスクの key。他のステージへは何も足さない', () => {
+  it('手動で着手前へ: タスクの key。他のステージへは何も足さない', () => {
     expect(readyKeysToSuppress({ kind: 'setStage', id: 4, stage: 'ready' })).toEqual(['task:4']);
     expect(readyKeysToSuppress({ kind: 'setStage', id: 4, stage: 'inProgress' })).toEqual([]);
   });
@@ -183,7 +183,7 @@ describe('remainingLinkSuppressed', () => {
 });
 
 // ADR-0045
-describe('Issue の紐づけで着手可能になったときの通知の抑止', () => {
+describe('Issue の紐づけで着手前に入ったときの通知の抑止', () => {
   const readyCard = (id: number): Card => ({
     key: `task:${id}`,
     aliasKeys: [],
@@ -207,12 +207,8 @@ describe('Issue の紐づけで着手可能になったときの通知の抑止'
     stage: 'ready',
     labels: [],
     assignees: [],
-    openBlockers: [],
-    blocking: [],
     prs: [],
     goal: null,
-    inCycle: false,
-    depSource: 'github',
   });
 
   it('抑止中の key を前回の集合と合わせて newlyReady に渡すと、そのタスクは通知されない', () => {

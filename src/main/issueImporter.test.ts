@@ -43,9 +43,6 @@ function makeIssue(overrides: Partial<IssueData> & { repo: string; number: numbe
     state: 'OPEN',
     labels: [],
     assignees: [],
-    blockedBy: [],
-    blocking: [],
-    depSource: 'github',
     ...overrides,
   };
 }
@@ -88,8 +85,6 @@ function issueNode(number: number, title: string): Record<string, unknown> {
     state: 'OPEN',
     labels: { nodes: [] },
     assignees: { nodes: [] },
-    blockedBy: { nodes: [] },
-    blocking: { nodes: [] },
   };
 }
 
@@ -131,7 +126,7 @@ describe('importProjectIssues', () => {
     expect(called).toBe(false);
   });
 
-  it('計算ステージを算出してプロジェクト側表記で保存し、PR 失敗時は ready/null にする', async () => {
+  it('計算ステージを算出してプロジェクト側表記で保存し、PR 失敗時は backlog/null にする', async () => {
     const source: IssueImportSource = {
       async fetchViewerLogin(): Promise<ViewerLoginResult> {
         return { ok: true, login: 'alice' };
@@ -199,7 +194,7 @@ describe('importProjectIssues', () => {
       {
         title: 'ready issue',
         issue: { repo: 'Acme/App', number: 1 },
-        stage: 'ready',
+        stage: 'backlog',
         last: 'ready',
       },
       {
@@ -217,7 +212,7 @@ describe('importProjectIssues', () => {
       {
         title: 'pr fetch failed',
         issue: { repo: 'Acme/Api', number: 5 },
-        stage: 'ready',
+        stage: 'backlog',
         last: null,
       },
     ]);
@@ -280,14 +275,7 @@ describe('importProjectIssues', () => {
         return {
           repo,
           issues: [
-            makeIssue({
-              repo,
-              number: 1,
-              title: 'assigned body blocker',
-              assignees: ['alice'],
-              depSource: 'body',
-              blockedBy: [{ repo, number: 99, title: null, state: null }],
-            }),
+            makeIssue({ repo, number: 1, title: 'assigned issue', assignees: ['alice'] }),
             makeIssue({ repo, number: 2, title: 'others issue', assignees: ['bob'] }),
           ],
           prs: [],
@@ -309,7 +297,8 @@ describe('importProjectIssues', () => {
     });
 
     expect(outcome.result).toEqual({ ok: true, createdCount: 1, skippedCount: 0, errors: [] });
-    expect(taskStore.list(projectId)[0]?.stage).toBe('waiting');
+    expect(taskStore.list(projectId).map((t) => t.issue?.number)).toEqual([1]);
+    expect(taskStore.list(projectId)[0]?.stage).toBe('backlog');
   });
 
   it('致命的エラー・viewer 取得失敗時はタスクを作成せず全体失敗を返す', async () => {
@@ -503,7 +492,21 @@ describe('createGhImportSource', () => {
     expect(res.issues?.map((i) => i.number)).toEqual([1, 2]);
   });
 
-  it('カーソル欠落・重複時はフォールバックせずエラー終了する', async () => {
+  // ADR-0072
+  it('クエリに依存関係の項目を含めない', async () => {
+    const queries: string[] = [];
+    const gh: GhRunner = async (args: readonly string[]): Promise<GhResult> => {
+      if (args[0] === 'pr') return { ok: true, stdout: '[]' };
+      queries.push(args.find((a) => a.startsWith('query=')) ?? '');
+      return { ok: true, stdout: graphqlIssuesStdout([], false, null) };
+    };
+    await createGhImportSource(gh).fetchRepo('Acme/App', 'alice');
+    expect(queries).toHaveLength(1);
+    expect(queries[0]).not.toContain('blockedBy');
+    expect(queries[0]).not.toContain('blocking');
+  });
+
+  it('カーソル欠落・重複時はエラー終了する', async () => {
     let missingCalls = 0;
     const missingCursorGh: GhRunner = async (args: readonly string[]): Promise<GhResult> => {
       if (args[0] === 'pr') return { ok: true, stdout: '[]' };
@@ -527,7 +530,7 @@ describe('createGhImportSource', () => {
     expect(res2.errors[0]?.message).toContain('カーソル');
   });
 
-  it('ネットワークエラーではフォールバックせず、GraphQL errors 時はフォールバックして原因メッセージを保持する', async () => {
+  it('ネットワークエラーも GraphQL errors も 1 回で終わり、原因メッセージを保持する', async () => {
     let netCalls = 0;
     const netGh: GhRunner = async (args: readonly string[]): Promise<GhResult> => {
       if (args[0] === 'pr') return { ok: true, stdout: '[]' };
@@ -549,7 +552,7 @@ describe('createGhImportSource', () => {
       };
     };
     const res2 = await createGhImportSource(gqlFailGh).fetchRepo('Acme/App', null);
-    expect(gqlCalls).toBe(2);
+    expect(gqlCalls).toBe(1);
     expect(res2.issues).toBeNull();
     expect(res2.errors[0]?.message).toContain('API rate limit exceeded');
   });

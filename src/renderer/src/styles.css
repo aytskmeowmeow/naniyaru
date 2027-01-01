@@ -194,36 +194,10 @@ button {
   margin-bottom: 4px;
 }
 
-.deps {
-  margin: 6px 0;
-}
 .deps-title {
   font-size: 11px;
   color: var(--muted);
   margin-bottom: 2px;
-}
-.deps ul {
-  margin: 0;
-  padding-left: 0;
-  list-style: none;
-}
-.deps li {
-  margin: 2px 0;
-}
-.dep-link {
-  border: none;
-  background: none;
-  padding: 0;
-  color: var(--accent);
-  cursor: pointer;
-}
-.dep-link:hover {
-  text-decoration: underline;
-}
-.dep-inline {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
 }
 .dep-title {
   word-break: break-word;

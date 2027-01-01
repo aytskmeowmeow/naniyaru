@@ -5,7 +5,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runCli, type CliRunResult } from '../../../src/cli/run';
 
-const STAGE_NAMES = ['waiting', 'ready', 'inProgress', 'mergeWait', 'releaseWait'];
+const STAGE_NAMES = ['backlog', 'ready', 'inProgress', 'mergeWait', 'releaseWait'];
 
 let tmpRoot: string;
 
@@ -43,7 +43,7 @@ async function expectInvalidStage(argv: string[]): Promise<void> {
   for (const s of STAGE_NAMES) expect(res.stderr).toContain(s);
 }
 
-// ADR-0065
+// ADR-0069
 describe('リリース待ちのステージ: CLI（受け入れ）', () => {
   it('AC-9: releaseWait を指定でき、assigned は不正なステージになる', async () => {
     await ok(['project', 'create', 'P1']);

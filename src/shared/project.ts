@@ -1,5 +1,4 @@
-import { buildBoardErrors, type BoardErrorInput } from './taskOps';
-import type { BlockerView, Card, RepoError } from './types';
+import type { Card } from './types';
 
 /** プロジェクト名の最大文字数 */
 export const MAX_PROJECT_NAME_LENGTH = 50;
@@ -149,7 +148,7 @@ export function findRepoOwner<T extends { repos: readonly string[] }>(
   return projects.find((p) => p.repos.some((r) => repoKey(r) === key)) ?? null;
 }
 
-/** 全プロジェクトの「着手可能」の合計 */
+/** 全プロジェクトの「着手前」の合計 */
 export function sumReady(snapshots: readonly { cards: readonly Pick<Card, 'stage'>[] }[]): number {
   let n = 0;
   for (const s of snapshots) n += s.cards.filter((c) => c.stage === 'ready').length;
@@ -157,68 +156,15 @@ export function sumReady(snapshots: readonly { cards: readonly Pick<Card, 'stage
 }
 
 /**
- * メニューバーを「着手 !」にするか（ADR-0046）。
+ * メニューバーを「着手 !」にするか（ADR-0071）。
  * プロジェクトが 0 件なら、全体のエラー（globalErrorCount）があるときだけ。
- * 1 件以上なら globalErrorCount は見ず、どれかのプロジェクトで gh での取得が失敗した（fetchFailed）、
- * またはボード外のブロッカーのあるカードがあるとき。警告だけでは出さない
+ * 1 件以上なら globalErrorCount は見ず、どれかのプロジェクトで gh での取得が失敗した（fetchFailed）とき。
+ * 警告だけでは出さない
  */
 export function shouldShowProjectsTrayAlert(
-  projects: readonly {
-    fetchFailed: boolean;
-    cards: readonly Pick<Card, 'openBlockers'>[];
-  }[],
+  projects: readonly { fetchFailed: boolean }[],
   globalErrorCount: number,
 ): boolean {
   if (projects.length === 0) return globalErrorCount > 0;
-  return projects.some((p) => p.fetchFailed || countOffBoardBlockerCards(p.cards) > 0);
-}
-
-/**
- * open のブロッカーのうち、取得結果に無い（'external'）もので、リポジトリがプロジェクトに無いものを
- * 'offBoard' に付け替える。リポジトリは大文字小文字を区別せず比べる（project_repos の NOCASE と揃える）。
- * プロジェクトのリポジトリにあるのに open 100 件の上限で漏れたものは 'external' のまま
- */
-export function markOffBoardBlockers(
-  cards: readonly Card[],
-  projectRepos: readonly string[],
-): Card[] {
-  const keys = new Set(projectRepos.map(repoKey));
-  return cards.map((card) => {
-    if (!card.openBlockers.some((b) => b.place === 'external' && !keys.has(repoKey(b.repo)))) {
-      return card;
-    }
-    return {
-      ...card,
-      openBlockers: card.openBlockers.map((b): BlockerView => {
-        if (b.place === 'external' && !keys.has(repoKey(b.repo)))
-          return { ...b, place: 'offBoard' };
-        return b;
-      }),
-    };
-  });
-}
-
-/** ボード外のブロッカー（'offBoard'）を持つカードの枚数 */
-export function countOffBoardBlockerCards(cards: readonly Pick<Card, 'openBlockers'>[]): number {
-  return cards.filter((c) => c.openBlockers.some((b) => b.place === 'offBoard')).length;
-}
-
-/**
- * プロジェクトのエラー欄の内容。buildBoardErrors の結果に、ボード外のブロッカーのあるカードの件数を足す。
- * 致命的エラーの回（statusError あり）は足さない
- */
-export function buildProjectErrors(
-  input: BoardErrorInput,
-  cards: readonly Pick<Card, 'openBlockers'>[],
-): RepoError[] {
-  const errors = buildBoardErrors(input);
-  if (input.statusError) return errors;
-  const count = countOffBoardBlockerCards(cards);
-  if (count > 0) {
-    errors.push({
-      repo: null,
-      message: `ボード外のブロッカーがあるカードが ${count} 件あります。`,
-    });
-  }
-  return errors;
+  return projects.some((p) => p.fetchFailed);
 }

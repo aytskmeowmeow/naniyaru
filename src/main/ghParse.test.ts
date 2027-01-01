@@ -103,7 +103,7 @@ describe('parseViewerLogin', () => {
 });
 
 describe('parseOpenIssuesPage', () => {
-  it('OPEN のみ抽出し、ページ情報と依存関係を返す', () => {
+  it('OPEN のみ抽出し、ページ情報を返す', () => {
     const json = {
       data: {
         repository: {
@@ -118,17 +118,6 @@ describe('parseOpenIssuesPage', () => {
                 state: 'OPEN',
                 labels: { nodes: [{ name: 'in-progress' }] },
                 assignees: { nodes: [{ login: 'alice' }] },
-                blockedBy: {
-                  nodes: [
-                    {
-                      number: 2,
-                      title: 'blocker',
-                      state: 'OPEN',
-                      repository: { nameWithOwner: 'acme/app' },
-                    },
-                  ],
-                },
-                blocking: { nodes: [] },
               },
               {
                 number: 2,
@@ -144,7 +133,7 @@ describe('parseOpenIssuesPage', () => {
         },
       },
     };
-    const parsed = parseOpenIssuesPage(json, 'acme/app', 'github');
+    const parsed = parseOpenIssuesPage(json, 'acme/app');
     expect(parsed).toEqual({
       hasNextPage: true,
       endCursor: 'cursor-1',
@@ -158,46 +147,15 @@ describe('parseOpenIssuesPage', () => {
           state: 'OPEN',
           labels: ['in-progress'],
           assignees: ['alice'],
-          blockedBy: [{ repo: 'acme/app', number: 2, title: 'blocker', state: 'OPEN' }],
-          blocking: [],
-          depSource: 'github',
         },
       ],
     });
   });
 
-  it('depSource=body のとき本文の Blocked by 行をパースする', () => {
-    const json = {
-      data: {
-        repository: {
-          issues: {
-            pageInfo: { hasNextPage: false, endCursor: null },
-            nodes: [
-              {
-                number: 5,
-                title: 'blocked by body',
-                body: 'Blocked by #2',
-                url: 'https://github.com/acme/app/issues/5',
-                state: 'OPEN',
-                labels: { nodes: [] },
-                assignees: { nodes: [] },
-              },
-            ],
-          },
-        },
-      },
-    };
-    const parsed = parseOpenIssuesPage(json, 'acme/app', 'body');
-    expect(parsed?.issues[0]?.blockedBy).toEqual([
-      { repo: 'acme/app', number: 2, title: null, state: null },
-    ]);
-    expect(parsed?.issues[0]?.depSource).toBe('body');
-  });
-
   it('errors あり・構造不正は null を返す', () => {
-    expect(parseOpenIssuesPage({ errors: [{ message: 'boom' }] }, 'acme/app', 'github')).toBeNull();
-    expect(parseOpenIssuesPage({ data: { repository: null } }, 'acme/app', 'github')).toBeNull();
-    expect(parseOpenIssuesPage(null, 'acme/app', 'github')).toBeNull();
+    expect(parseOpenIssuesPage({ errors: [{ message: 'boom' }] }, 'acme/app')).toBeNull();
+    expect(parseOpenIssuesPage({ data: { repository: null } }, 'acme/app')).toBeNull();
+    expect(parseOpenIssuesPage(null, 'acme/app')).toBeNull();
   });
 });
 

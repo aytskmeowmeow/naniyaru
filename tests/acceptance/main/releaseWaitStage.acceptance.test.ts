@@ -14,7 +14,7 @@ import {
 import { importProjectIssues, type IssueImportSource } from '../../../src/main/issueImporter';
 
 const T = '2026-12-28T00:00:00.000Z';
-const NEW_STAGES = ['inProgress', 'mergeWait', 'ready', 'releaseWait', 'waiting'];
+const NEW_STAGES = ['backlog', 'inProgress', 'mergeWait', 'ready', 'releaseWait'];
 const OLD_STAGES = ['assigned', 'inProgress', 'mergeWait', 'ready', 'waiting'];
 
 let dir: string;
@@ -202,8 +202,8 @@ function taskRow(
 }
 
 describe('リリース待ちのステージ: DB とインポート（受け入れ）', () => {
-  // ADR-0066
-  it('AC-4: 担当者のいる Issue をインポートすると「着手可能」で作られる', async () => {
+  // ADR-0070
+  it('AC-4: 担当者のいる Issue も、担当者のいない Issue と同じく「バックログ」で作られる', async () => {
     const db = openDatabase(dir);
     try {
       const created = openProjectStore(db).create('alpha', ['acme/app']);
@@ -218,9 +218,6 @@ describe('リリース待ちのステージ: DB とインポート（受け入�
         state: 'OPEN',
         labels: [],
         assignees: ['bob'],
-        blockedBy: [],
-        blocking: [],
-        depSource: 'github',
       };
       const source: IssueImportSource = {
         fetchViewerLogin: () => Promise.resolve({ ok: true, login: 'alice' }),
@@ -237,14 +234,14 @@ describe('リリース待ちのステージ: DB とインポート（受け入�
         source,
       });
       expect(tasks.list(created.id).map((t) => [t.stage, t.lastComputedStage])).toEqual([
-        ['ready', 'ready'],
+        ['backlog', 'ready'],
       ]);
     } finally {
       db.close();
     }
   });
 
-  // ADR-0065, ADR-0068
+  // ADR-0068, ADR-0069
   it('AC-7: 版 2 の DB の assigned が ready に移り、ほかのデータは変わらない', () => {
     createV2();
     const expected = {
@@ -253,7 +250,7 @@ describe('リリース待ちのステージ: DB とインポート（受け入�
         taskRow(1, 'assigned open', 'ready', 'ready', 'memo1'),
         taskRow(2, 'assigned done', 'ready', null, 'memo2', T),
         taskRow(3, 'last only', 'inProgress', 'ready'),
-        taskRow(4, 'waiting', 'waiting', 'waiting'),
+        taskRow(4, 'waiting', 'ready', 'ready'),
         taskRow(5, 'ready', 'ready', 'ready'),
         taskRow(6, 'merge', 'mergeWait', null),
       ],
@@ -263,7 +260,7 @@ describe('リリース待ちのステージ: DB とインポート（受け入�
     for (let i = 0; i < 2; i++) {
       const db = openDatabase(dir);
       try {
-        expect(userVersion(db)).toBe(3);
+        expect(userVersion(db)).toBe(4);
         expect(readStageNames(db).sort()).toEqual(NEW_STAGES);
         expect(dump(db)).toEqual(expected);
       } finally {
@@ -273,10 +270,10 @@ describe('リリース待ちのステージ: DB とインポート（受け入�
   });
 
   // ADR-0068
-  it('AC-8 (a): 新しい DB は版 3 で作られ、ステージは新しい 5 つになる', () => {
+  it('AC-8 (a): 新しい DB は最新の版で作られ、ステージは新しい 5 つになる', () => {
     const db = openDatabase(dir);
     try {
-      expect(userVersion(db)).toBe(3);
+      expect(userVersion(db)).toBe(4);
       expect(readStageNames(db).sort()).toEqual(NEW_STAGES);
     } finally {
       db.close();
