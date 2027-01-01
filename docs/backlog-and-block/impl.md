@@ -13,7 +13,7 @@ design.md: `docs/backlog-and-block/design.md`
 | 5. README・CONTRIBUTING・同梱スキルの説明 | 完了 | |
 | 6. 単体テストの更新と追加 | 完了 | |
 | 7. ADR | 完了 | ADR-0069・ADR-0070・ADR-0071・ADR-0072・ADR-0073 を足し、ADR-0030・ADR-0046・ADR-0065・ADR-0066 を archive に移した。ADR-0007・ADR-0008・ADR-0023・ADR-0043・ADR-0045・ADR-0064 の一部と、ほかの ADR の参照を直した |
-| 8. #7・#8・#13 への申し送り | 未着手 | PR を作る前に、文面のユーザー承認を得て Issue に書く |
+| 8. #7・#8・#13 への申し送り | 完了 | ユーザーが文面を承認し、各 Issue にコメントした |
 
 ## 構成
 
