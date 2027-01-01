@@ -265,6 +265,9 @@ export function App({
       addUrl: (id, url, label) => window.naniyaru.addTaskUrl(id, url, label),
       updateUrl: (id, urlId, url, label) => window.naniyaru.updateTaskUrl(id, urlId, url, label),
       removeUrl: (id, urlId) => window.naniyaru.removeTaskUrl(id, urlId),
+      addDependency: (id, dependsOnId) => window.naniyaru.addTaskDependency(id, dependsOnId),
+      removeDependency: (id, dependsOnId) => window.naniyaru.removeTaskDependency(id, dependsOnId),
+      listDependencyCandidates: () => window.naniyaru.listDependencyCandidates(),
       complete: async (id) => {
         completingIdRef.current = id;
         try {

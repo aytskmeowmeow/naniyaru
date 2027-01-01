@@ -47,7 +47,8 @@ export function PrRow({ pr, cardRepo, state = 'OPEN', onUnlink }: PrRowProps): J
       {state === 'CLOSED' && <span className="badge badge-ng">closed</span>}
       {state === 'OPEN' && (
         <>
-          {pr.ready && <span className="badge badge-ok">マージ可能</span>}
+          {/* badge-mergeable は、ブロック中のカードでグレーにするための目印 */}
+          {pr.ready && <span className="badge badge-ok badge-mergeable">マージ可能</span>}
           <span
             className={`badge ${pr.ci === 'SUCCESS' ? 'badge-ok' : pr.ci === 'FAILURE' ? 'badge-ng' : ''}`}
           >
